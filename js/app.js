@@ -23,6 +23,7 @@
     dataset: null,
     aggResult: null,
     activeView: 'overview',
+    annualLabelMode: 'latest', // 'latest' | 'all' | 'none'
     filters: {
       dia: '',
       mes: '',
@@ -45,7 +46,7 @@
     el('themeLabel').textContent = isDark ? 'Claro' : 'Escuro';
     storage.saveTheme(theme);
     if (state.aggResult) {
-      charts.renderAll(state.aggResult, handleChartMonthClick, handleDrillOpen, state.activeView);
+      charts.renderAll(state.aggResult, handleChartMonthClick, handleDrillOpen, state.activeView, state.annualLabelMode);
     }
   }
 
@@ -66,7 +67,7 @@
     }
     setTimeout(() => {
       if (state.aggResult) {
-        charts.renderAll(state.aggResult, handleChartMonthClick, handleDrillOpen, state.activeView);
+        charts.renderAll(state.aggResult, handleChartMonthClick, handleDrillOpen, state.activeView, state.annualLabelMode);
       }
     }, 150);
   }
@@ -78,7 +79,7 @@
     }
     setTimeout(() => {
       if (state.aggResult) {
-        charts.renderAll(state.aggResult, handleChartMonthClick, handleDrillOpen, state.activeView);
+        charts.renderAll(state.aggResult, handleChartMonthClick, handleDrillOpen, state.activeView, state.annualLabelMode);
       }
     }, 150);
   }
@@ -99,7 +100,6 @@
       btn.classList.toggle('active', btn.dataset.view === viewName);
     });
 
-    // Fecha menu mobile
     document.body.classList.remove('sidebar-open');
     el('sidebarBackdrop').hidden = true;
 
@@ -113,7 +113,36 @@
     modal.openDrill(target, state.aggResult);
   }
 
-  // ---------------- Filtros e Segmentos ----------------
+  // ---------------- Helpers de Delta e Chips ----------------
+  function applyDeltaPill(node, pctValue, suffix) {
+    if (!node) return;
+    if (pctValue === null || pctValue === undefined || !Number.isFinite(pctValue)) {
+      node.hidden = true;
+      return;
+    }
+    const sign = pctValue >= 0 ? '+' : '';
+    node.textContent = `${sign}${pctValue.toFixed(1).replace('.', ',')}% ${suffix}`;
+    node.className = 'delta-pill ' + (pctValue > 0.05 ? 'pos' : (pctValue < -0.05 ? 'neg' : 'flat'));
+    node.hidden = false;
+  }
+
+  function renderAnnualSummaryChips(containerId, years, annualTotals, field, fmtFn) {
+    const box = el(containerId);
+    if (!box) return;
+    const recent = years.slice(-2);
+    if (recent.length === 0) {
+      box.innerHTML = '';
+      return;
+    }
+    const chips = recent.map((y, idx) => {
+      const val = (annualTotals[y] && annualTotals[y][field]) || 0;
+      const isLast = idx === recent.length - 1;
+      return `<span class="yr-chip ${isLast ? 'cur' : ''}">${utils.escapeHtml(y)}: ${utils.escapeHtml(fmtFn(val))}</span>`;
+    });
+    box.innerHTML = chips.join('');
+  }
+
+  // ---------------- Filtros ----------------
   function populateSelect(selectEl, values, placeholder, selectedValue, labelFn) {
     const prev = selectedValue || '';
     selectEl.innerHTML = `<option value="">${utils.escapeHtml(placeholder)}</option>` +
@@ -131,7 +160,6 @@
       diaInput.min = agg.options.dias[0];
       diaInput.max = agg.options.dias[agg.options.dias.length - 1];
     }
-    el('dateRangeSuffix').textContent = agg.active.mes ? utils.fmtYearMonthBR(agg.active.mes) : '';
 
     populateSelect(
       el('filterMes'),
@@ -140,29 +168,12 @@
       state.filters.mes,
       (v) => utils.fmtYearMonthBR(v)
     );
-    populateSelect(el('filterUf'), agg.options.ufs, 'Todas as UFs', state.filters.uf);
-    populateSelect(el('filterRep'), agg.options.reps, 'Todos os representantes', state.filters.rep);
+    populateSelect(el('filterUf'), agg.options.ufs, 'Todas', state.filters.uf);
+    populateSelect(el('filterRep'), agg.options.reps, 'Todos', state.filters.rep);
 
     const hasFilter = agg.active.hasCustomFilter;
     el('filterActivePill').hidden = !hasFilter;
-
-    // Atualiza card de Segmento no topo
-    const addBtn = el('btnAddSegment');
-    addBtn.classList.toggle('has-filter', hasFilter);
-    if (hasFilter) {
-      const parts = [];
-      if (state.filters.mes) parts.push(utils.fmtYearMonthBR(state.filters.mes));
-      if (state.filters.uf) parts.push(`UF: ${state.filters.uf}`);
-      if (state.filters.rep) parts.push(state.filters.rep);
-      if (state.filters.dia && state.filters.dia !== agg.active.defaultDia) {
-        parts.push(utils.fmtDateBR(state.filters.dia));
-      }
-      el('segFilterTitle').textContent = 'Segmento filtrado';
-      el('segFilterDesc').textContent = parts.join(' · ') || 'Filtro personalizado ativo';
-    } else {
-      el('segFilterTitle').textContent = '+ Adicionar Segmento';
-      el('segFilterDesc').textContent = 'Filtrar por mês, UF ou representante';
-    }
+    el('btnClearFilters').hidden = !hasFilter;
   }
 
   function handleChartMonthClick(ym) {
@@ -175,16 +186,16 @@
   function renderActiveView(agg) {
     const k = agg.kpis;
     if (state.activeView === 'overview') {
-      charts.renderAll(agg, handleChartMonthClick, handleDrillOpen, 'overview');
+      charts.renderAll(agg, handleChartMonthClick, handleDrillOpen, 'overview', state.annualLabelMode);
       tables.renderInlineTable(agg);
     } else if (state.activeView === 'annual') {
-      charts.renderAll(agg, handleChartMonthClick, handleDrillOpen, 'annual');
+      charts.renderAll(agg, handleChartMonthClick, handleDrillOpen, 'annual', state.annualLabelMode);
       tables.renderAnnualMatrix(agg);
     } else if (state.activeView === 'collection') {
       el('colViewPecas').textContent = utils.fmtInt(k.pecasCol);
       el('colViewFin').textContent = utils.fmtCurrency(k.finCol);
       el('colViewTicket').textContent = utils.fmtTicket(k.ticketMedio);
-      charts.renderAll(agg, handleChartMonthClick, handleDrillOpen, 'collection');
+      charts.renderAll(agg, handleChartMonthClick, handleDrillOpen, 'collection', state.annualLabelMode);
       tables.renderCollectionTable(agg);
     } else if (state.activeView === 'queue') {
       el('queuePicking').textContent = utils.fmtInt(k.picking);
@@ -218,37 +229,42 @@
     el('currentSourceInfo').textContent = state.dataset.isDemo
       ? 'Demonstração ativa'
       : `Ativo: ${state.dataset.sourceName}`;
-    el('segBaseDesc').textContent = state.dataset.isDemo
-      ? 'Dados fictícios · 100% local'
-      : '100,00% da base carregada';
     el('precisionNote').textContent = state.dataset.isDemo
-      ? 'Modo Demonstração ativo (dados fictícios).'
-      : 'Base local carregada (100% dos registros).';
+      ? 'Modo Demonstração ativo (dados fictícios · 100% local).'
+      : `Base local carregada: ${state.dataset.sourceName}`;
 
-    // KPIs superiores
+    // BLOCO 1: 3 Cards Hierárquicos (Dia · Mês · Coleção)
     const k = agg.kpis;
+    el('kpiFinDia').textContent = utils.fmtCurrency(k.finDia);
     el('kpiPecasDia').textContent = utils.fmtInt(k.pecasDia);
     el('kpiPecasDiaSub').textContent = utils.fmtDateBR(agg.active.dia);
-
-    el('kpiFinDia').textContent = utils.fmtCurrency(k.finDia);
-    el('kpiFinDiaSub').textContent = utils.fmtDateBR(agg.active.dia);
-
-    el('kpiPecasMes').textContent = utils.fmtInt(k.pecasMes);
-    el('kpiPecasMesSub').textContent = utils.fmtYearMonthBR(agg.active.mes);
+    el('kpiTicketDia').textContent = utils.fmtTicket(k.ticketDia);
+    applyDeltaPill(el('kpiDiaDelta'), k.prevDiaInfo ? k.prevDiaInfo.finPct : null, 'vs dia ant.');
 
     el('kpiFinMes').textContent = utils.fmtCurrency(k.finMes);
-    el('kpiFinMesSub').textContent = utils.fmtYearMonthBR(agg.active.mes);
-
-    el('kpiPecasCol').textContent = utils.fmtInt(k.pecasCol);
-    el('kpiPecasColSub').textContent = agg.active.uf || agg.active.rep ? 'Filtrado' : 'Acumulado';
+    el('kpiPecasMes').textContent = utils.fmtInt(k.pecasMes);
+    el('kpiPecasMesSub').textContent = utils.fmtYearMonthBR(agg.active.mes);
+    el('kpiTicketMes').textContent = utils.fmtTicket(k.ticketMes);
+    applyDeltaPill(
+      el('kpiMesYoY'),
+      k.mesYoY ? k.mesYoY.finPct : null,
+      k.mesYoY ? `vs ${k.mesYoY.prevYear}` : ''
+    );
 
     el('kpiFinCol').textContent = utils.fmtCurrency(k.finCol);
+    el('kpiPecasCol').textContent = utils.fmtInt(k.pecasCol);
+    el('kpiPecasColSub').textContent = agg.active.uf || agg.active.rep ? 'Coleção filtrada' : 'Coleção ativa';
     el('kpiTicketMedio').textContent = utils.fmtTicket(k.ticketMedio);
+
+    // Resumo anual nos cabeçalhos dos gráficos
+    renderAnnualSummaryChips('compFinSummary', agg.charts.years, agg.charts.annualTotals, 'fin', (v) => utils.fmtCompactCurrency(v) || 'R$ 0');
+    renderAnnualSummaryChips('compPecasSummary', agg.charts.years, agg.charts.annualTotals, 'pecas', (v) => utils.fmtCompactPieces(v) || '0');
 
     // Contadores rápidos na sidebar
     el('navCount37').textContent = utils.fmtInt(k.picking);
     el('navCount46').textContent = utils.fmtInt(k.conferencia);
     el('navCount18').textContent = utils.fmtInt(k.aguardFat);
+    el('navCountShip').textContent = utils.fmtInt(k.pecasEmb);
 
     // Faixa opcional de Leadtime (somente se 10S5 carregada)
     const showLt = Boolean(k.has10S5 && k.leadtime);
@@ -309,7 +325,6 @@
       return;
     }
 
-    // Coleção mensal (default)
     utils.downloadCsv(
       `colecao-mensal-${stamp}.csv`,
       [
@@ -404,22 +419,24 @@
     el('sourceBadge').classList.remove('is-demo', 'is-live');
     el('lastUpdatedText').textContent = '—';
     el('filterActivePill').hidden = true;
-    el('funnelFlow').innerHTML = '';
+    el('btnClearFilters').hidden = true;
+    el('opsHeaderTotals').innerHTML = '';
+    el('opsStackedBar').innerHTML = '';
+    el('opsPipeline').innerHTML = '';
     el('leadtimeStrip').hidden = true;
+    el('compFinSummary').innerHTML = '';
+    el('compPecasSummary').innerHTML = '';
     [
-      'kpiPecasDia', 'kpiFinDia', 'kpiPecasMes', 'kpiFinMes', 'kpiPecasCol', 'kpiFinCol', 'kpiTicketMedio',
-      'navCount37', 'navCount46', 'navCount18',
+      'kpiFinDia', 'kpiPecasDia', 'kpiTicketDia',
+      'kpiFinMes', 'kpiPecasMes', 'kpiTicketMes',
+      'kpiFinCol', 'kpiPecasCol', 'kpiTicketMedio',
+      'navCount37', 'navCount46', 'navCount18', 'navCountShip',
     ].forEach((id) => {
       el(id).textContent = '—';
     });
+    el('kpiDiaDelta').hidden = true;
+    el('kpiMesYoY').hidden = true;
     openUploadModal();
-  }
-
-  function toggleFilterBar(forceOpen) {
-    const bar = el('filterBar');
-    const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : bar.hidden;
-    bar.hidden = !shouldOpen;
-    el('btnToggleFilters').setAttribute('aria-expanded', String(shouldOpen));
   }
 
   // ---------------- Eventos ----------------
@@ -428,6 +445,19 @@
     el('btnTvMode').addEventListener('click', enterTvMode);
     el('btnExitTv').addEventListener('click', exitTvMode);
     el('btnExportActive').addEventListener('click', exportCurrentViewCsv);
+
+    // Toggle modo de rótulos dos gráficos anuais
+    el('annualLabelMode').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-lmode]');
+      if (!btn) return;
+      state.annualLabelMode = btn.dataset.lmode;
+      el('annualLabelMode').querySelectorAll('button').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      if (state.aggResult) {
+        charts.renderAll(state.aggResult, handleChartMonthClick, handleDrillOpen, state.activeView, state.annualLabelMode);
+      }
+    });
 
     // Sidebar mobile
     el('btnMenuMobile').addEventListener('click', () => {
@@ -461,7 +491,7 @@
         document.body.classList.remove('tv-mode');
         setTimeout(() => {
           if (state.aggResult) {
-            charts.renderAll(state.aggResult, handleChartMonthClick, handleDrillOpen, state.activeView);
+            charts.renderAll(state.aggResult, handleChartMonthClick, handleDrillOpen, state.activeView, state.annualLabelMode);
           }
         }, 150);
       }
@@ -475,10 +505,7 @@
       }
     });
 
-    // Filtros e Segmentos
-    el('btnToggleFilters').addEventListener('click', () => toggleFilterBar());
-    el('btnAddSegment').addEventListener('click', () => toggleFilterBar(true));
-
+    // Filtros rápidos
     el('filterDia').addEventListener('change', (e) => {
       state.filters.dia = e.target.value;
       renderDashboard();

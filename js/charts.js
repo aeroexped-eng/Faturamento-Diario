@@ -23,19 +23,21 @@
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     return {
       isDark,
-      text: getCssVar('--text-primary', isDark ? '#eef2f6' : '#202124'),
-      muted: getCssVar('--text-muted', isDark ? '#7d8793' : '#80868b'),
-      grid: isDark ? 'rgba(148, 163, 184, 0.14)' : '#ebedf0',
-      tooltipBg: isDark ? '#0f1419' : '#202124',
+      text: getCssVar('--text-primary', isDark ? '#f1f5f9' : '#0f172a'),
+      muted: getCssVar('--text-muted', isDark ? '#8b9bb0' : '#64748b'),
+      grid: isDark ? 'rgba(148, 163, 184, 0.14)' : '#e6ebf2',
+      tooltipBg: isDark ? '#0b1016' : '#0f172a',
+      // Nova tríade de alto contraste: 2024 Cinza · 2025 Âmbar · 2026 Azul Cobalto (Ciano no escuro)
       seriesColors: [
-        getCssVar('--series-2024', '#bdc1c6'),
-        getCssVar('--series-2025', '#7baaf7'),
-        getCssVar('--series-2026', '#2563eb'),
-        '#0ea5e9',
+        getCssVar('--series-2024', '#cbd5e1'),
+        getCssVar('--series-2025', '#f59e0b'),
+        getCssVar('--series-2026', isDark ? '#38bdf8' : '#1d4ed8'),
+        getCssVar('--teal', '#0d9488'),
       ],
-      barPrimary: getCssVar('--blue', '#3b82f6'),
-      barSecondary: getCssVar('--blue-strong', '#1a73e8'),
-      flowFill: isDark ? 'rgba(76, 147, 255, 0.10)' : '#eceef1',
+      colFin: getCssVar('--col-fin', '#2563eb'),
+      colFinPeak: getCssVar('--col-fin-peak', '#1e3a8a'),
+      colPecas: getCssVar('--col-pecas', '#0d9488'),
+      colPecasPeak: getCssVar('--col-pecas-peak', '#115e59'),
     };
   }
 
@@ -63,152 +65,111 @@
     return ((part / total) * 100).toFixed(1).replace('.', ',') + '%';
   }
 
-  /**
-   * Renderiza o painel de Fluxo Operacional no estilo visual do funil
-   * do Google Analytics (barras azuis, trapézio cinza de progressão,
-   * seta cinza com % e caixa inferior com seta vermelha/verde clicável).
-   */
-  function renderFunnelFlow(result, onDrillClick) {
-    const container = document.getElementById('funnelFlow');
-    if (!container || !result) return;
+  function renderOperationsPipeline(result, onDrillClick) {
+    const totalsEl = document.getElementById('opsHeaderTotals');
+    const barEl = document.getElementById('opsStackedBar');
+    const pipeEl = document.getElementById('opsPipeline');
+    if (!pipeEl || !result) return;
+
     const k = result.kpis;
-    const pal = getPalette();
+    const qs = k.queueSummary || {
+      '37': { pecas: k.picking, pedidos: 0, valor: 0 },
+      '46': { pecas: k.conferencia, pedidos: 0, valor: 0 },
+      '18': { pecas: k.aguardFat, pedidos: 0, valor: 0 },
+    };
+    const ss = k.shipStats || { embarques: 0, transportadoras: 0, pecas: k.pecasEmb, valor: k.valorEmb, notas: k.notasEmb };
 
-    // Fluxo: Embarcado (271K) + Fila (37, 46, 18) = Volume total do dia em operação
-    const picking = k.picking || 0;
-    const conf = k.conferencia || 0;
-    const aguardFat = k.aguardFat || 0;
-    const embarcado = k.pecasEmb || 0;
-    const totalOps = picking + conf + aguardFat + embarcado;
-    const maxStage = Math.max(picking, conf, aguardFat, embarcado, 1);
-    const scaleH = (val) => Math.max(6, Math.round((val / maxStage) * 92));
+    const totalFila = (k.picking || 0) + (k.conferencia || 0) + (k.aguardFat || 0);
+    const totalOps = totalFila + (k.pecasEmb || 0);
 
-    // 4 estágios (inspirados diretamente no layout horizontal do print)
+    if (totalsEl) {
+      totalsEl.innerHTML = `
+        <span class="ops-total-pill queue">Em fila (271I): ${escapeHtml(fmtInt(totalFila))} un.</span>
+        <span class="ops-total-pill done">Embarcado (271K): ${escapeHtml(fmtInt(k.pecasEmb))} un. (${escapeHtml(pctText(k.pecasEmb, totalOps))})</span>
+      `;
+    }
+
     const stages = [
       {
+        cls: 'st-picking',
+        segCls: 'seg-picking',
         title: 'Aguardando Picking',
-        value: picking,
-        pctBase: pctText(picking, totalOps),
-        rateLabel: totalOps > 0 ? pctText(conf, totalOps) : null,
-        rateTitle: 'Participação de Aguardando Conferência no volume operacional do dia',
-        barH: scaleH(picking),
-        nextH: scaleH(conf),
+        code: 'Cód. 37',
+        pecas: qs['37'].pecas,
+        detail: `${fmtInt(qs['37'].pedidos)} pedidos · ${fmtCompactCurrency(qs['37'].valor) || 'R$ 0'}`,
+        cta: 'Abrir fila (Qtde Reserva)',
         drill: '271I:37',
-        dropLabel: 'Fila código 37 (271I)',
-        dropValue: fmtInt(picking) + ' un.',
-        dropTag: pctText(picking, totalOps),
-        dropClass: '',
-        arrowOk: false,
       },
       {
+        cls: 'st-conf',
+        segCls: 'seg-conf',
         title: 'Aguardando Conferência',
-        value: conf,
-        pctBase: pctText(conf, totalOps),
-        rateLabel: totalOps > 0 ? pctText(aguardFat, totalOps) : null,
-        rateTitle: 'Participação de Aguardando Faturamento no volume operacional do dia',
-        barH: scaleH(conf),
-        nextH: scaleH(aguardFat),
+        code: 'Cód. 46',
+        pecas: qs['46'].pecas,
+        detail: `${fmtInt(qs['46'].pedidos)} pedidos · ${fmtCompactCurrency(qs['46'].valor) || 'R$ 0'}`,
+        cta: 'Abrir fila (Qtde Reserva)',
         drill: '271I:46',
-        dropLabel: 'Fila código 46 (271I)',
-        dropValue: fmtInt(conf) + ' un.',
-        dropTag: pctText(conf, totalOps),
-        dropClass: '',
-        arrowOk: false,
       },
       {
+        cls: 'st-fat',
+        segCls: 'seg-fat',
         title: 'Aguardando Faturamento',
-        value: aguardFat,
-        pctBase: pctText(aguardFat, totalOps),
-        rateLabel: totalOps > 0 ? pctText(embarcado, totalOps) : null,
-        rateTitle: 'Participação de Peças Embarcadas no volume operacional do dia',
-        barH: scaleH(aguardFat),
-        nextH: scaleH(embarcado),
+        code: 'Cód. 18',
+        pecas: qs['18'].pecas,
+        detail: `${fmtInt(qs['18'].pedidos)} pedidos · ${fmtCompactCurrency(qs['18'].valor) || 'R$ 0'}`,
+        cta: 'Abrir fila (Qtde B)',
         drill: '271I:18',
-        dropLabel: 'Fila código 18 (Qtde B)',
-        dropValue: fmtInt(aguardFat) + ' un.',
-        dropTag: pctText(aguardFat, totalOps),
-        dropClass: '',
-        arrowOk: false,
       },
       {
-        title: 'Peças Embarcadas Dia',
-        value: embarcado,
-        pctBase: pctText(embarcado, totalOps),
-        rateLabel: null,
-        rateTitle: '',
-        barH: scaleH(embarcado),
-        nextH: 0,
+        cls: 'st-ship',
+        segCls: 'seg-ship',
+        title: 'Embarcado no Dia',
+        code: '271K',
+        pecas: ss.pecas,
+        detail: `${fmtCurrency(ss.valor)} · ${fmtInt(ss.notas)} notas`,
+        cta: `${fmtInt(ss.embarques)} embarques (${fmtInt(ss.transportadoras)} transp.)`,
         drill: '271K',
-        dropLabel: `${fmtInt(k.notasEmb)} notas embarcadas (271K)`,
-        dropValue: fmtCurrency(k.valorEmb),
-        dropTag: 'Concluído',
-        dropClass: 'ok',
-        arrowOk: true,
       },
     ];
 
-    container.innerHTML = stages.map((st, idx) => {
-      const topLeft = 100 - st.barH;
-      const topRight = 100 - st.nextH;
-      const showConn = idx < stages.length - 1;
-      const arrowSvg = st.arrowOk
-        ? '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>'
-        : '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M13 3h-2v10H6l6 8 6-8h-5z"/></svg>';
+    if (barEl) {
+      barEl.innerHTML = stages.map((st) => {
+        const w = totalOps > 0 ? Math.max(0, (st.pecas / totalOps) * 100) : 0;
+        const tip = `${st.title} (${st.code}): ${fmtInt(st.pecas)} un. (${pctText(st.pecas, totalOps)})`;
+        return `<div class="ops-seg ${st.segCls}" data-drill="${escapeHtml(st.drill)}" style="width: ${w.toFixed(2)}%;" title="${escapeHtml(tip)}"></div>`;
+      }).join('');
+    }
 
-      return `
-        <div class="funnel-stage">
-          <div class="funnel-head">
-            <span class="funnel-head-title">${escapeHtml(st.title)}</span>
-            <div class="funnel-head-metrics">
-              <strong>${escapeHtml(fmtInt(st.value))}</strong>
-              <span>${escapeHtml(st.pctBase)}</span>
-            </div>
-          </div>
-
-          <div class="funnel-chart-area">
-            <div class="funnel-bar-col">
-              <button
-                type="button"
-                class="funnel-bar"
-                data-drill="${escapeHtml(st.drill)}"
-                style="height: ${st.barH}%;"
-                title="Abrir detalhes: ${escapeHtml(st.title)}"
-                aria-label="Abrir detalhes: ${escapeHtml(st.title)}"
-              ></button>
-            </div>
-
-            ${showConn ? `
-              <div class="funnel-connector" aria-hidden="true">
-                <svg class="funnel-trapezoid" viewBox="0 0 100 100" preserveAspectRatio="none">
-                  <polygon points="0,${topLeft} 100,${topRight} 100,100 0,100" fill="${pal.flowFill}" />
-                </svg>
-                ${st.rateLabel ? `<div class="funnel-rate-arrow" title="${escapeHtml(st.rateTitle)}">${escapeHtml(st.rateLabel)}</div>` : ''}
-              </div>
-            ` : ''}
-          </div>
-
-          <div class="funnel-drop">
-            <div class="funnel-arrow-down ${st.arrowOk ? 'is-ok' : ''}" aria-hidden="true">${arrowSvg}</div>
-            <button type="button" class="funnel-drop-box" data-drill="${escapeHtml(st.drill)}">
-              <span class="drop-label">${escapeHtml(st.dropLabel)}</span>
-              <div class="funnel-drop-row">
-                <strong>${escapeHtml(st.dropValue)}</strong>
-                <span class="${st.dropClass}">${escapeHtml(st.dropTag)}</span>
-              </div>
-            </button>
-          </div>
+    pipeEl.innerHTML = stages.map((st, idx) => `
+      <button type="button" class="stage-card ${st.cls}" data-drill="${escapeHtml(st.drill)}">
+        <div class="stage-top">
+          <span class="stage-title">${idx + 1}. ${escapeHtml(st.title)}</span>
+          <span class="stage-code">${escapeHtml(st.code)}</span>
         </div>
-      `;
-    }).join('');
+        <div class="stage-main">
+          <strong>${escapeHtml(fmtInt(st.pecas))}</strong>
+          <span>${escapeHtml(pctText(st.pecas, totalOps))}</span>
+        </div>
+        <div class="stage-detail" title="${escapeHtml(st.detail)}">${escapeHtml(st.detail)}</div>
+        <div class="stage-cta">
+          <span>${escapeHtml(st.cta)}</span>
+          <span aria-hidden="true">↗</span>
+        </div>
+      </button>
+      ${idx < stages.length - 1 ? '<div class="pipe-arrow" aria-hidden="true">→</div>' : ''}
+    `).join('');
 
-    container.querySelectorAll('[data-drill]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (typeof onDrillClick === 'function') onDrillClick(btn.dataset.drill);
+    [barEl, pipeEl].forEach((container) => {
+      if (!container) return;
+      container.querySelectorAll('[data-drill]').forEach((node) => {
+        node.addEventListener('click', () => {
+          if (typeof onDrillClick === 'function') onDrillClick(node.dataset.drill);
+        });
       });
     });
   }
 
-  function renderAnnualChart(canvasId, years, dataMap, opts) {
+  function renderAnnualChart(canvasId, years, dataMap, opts, labelMode) {
     const canvas = document.getElementById(canvasId);
     if (!canvas || !window.Chart) return;
     const pal = getPalette();
@@ -220,13 +181,16 @@
         label: year,
         data: dataMap[year] || new Array(12).fill(0),
         backgroundColor: color,
-        borderRadius: 1,
+        borderRadius: 2,
         borderSkipped: false,
-        maxBarThickness: 20,
+        maxBarThickness: 19,
         categoryPercentage: 0.78,
-        barPercentage: 0.9,
+        barPercentage: 0.88,
       };
     });
+
+    const mode = labelMode || 'latest';
+    const lastIdx = datasets.length - 1;
 
     if (instances[canvasId]) instances[canvasId].destroy();
 
@@ -237,7 +201,7 @@
         responsive: true,
         maintainAspectRatio: false,
         layout: {
-          padding: { top: 18, right: 4, bottom: 0, left: 0 },
+          padding: { top: mode === 'none' ? 6 : 20, right: 4, bottom: 0, left: 0 },
         },
         interaction: {
           mode: 'index',
@@ -250,38 +214,56 @@
             labels: {
               color: pal.text,
               usePointStyle: true,
-              pointStyle: 'rect',
-              boxWidth: 9,
-              boxHeight: 9,
-              padding: 12,
-              font: { family: "'Inter', system-ui, sans-serif", size: 11, weight: '500' },
+              pointStyle: 'rectRounded',
+              boxWidth: 10,
+              boxHeight: 10,
+              padding: 14,
+              font: { family: "'Inter', system-ui, sans-serif", size: 11, weight: '600' },
             },
           },
           tooltip: {
             backgroundColor: pal.tooltipBg,
             titleColor: '#f8fafc',
             bodyColor: '#f1f5f9',
-            padding: 9,
-            cornerRadius: 4,
+            footerColor: '#94a3b8',
+            padding: 10,
+            cornerRadius: 6,
             callbacks: {
               label: (ctx) => `${ctx.dataset.label}: ${opts.tooltipFmt(ctx.parsed.y)}`,
+              footer: (items) => {
+                if (items.length < 2) return '';
+                const cur = items[items.length - 1];
+                const prev = items[items.length - 2];
+                if (prev.parsed.y > 0 && cur.parsed.y > 0) {
+                  const pct = ((cur.parsed.y - prev.parsed.y) / prev.parsed.y) * 100;
+                  const sign = pct >= 0 ? '+' : '';
+                  return `Δ ${cur.dataset.label} vs ${prev.dataset.label}: ${sign}${pct.toFixed(1).replace('.', ',')}%`;
+                }
+                return '';
+              },
             },
           },
           datalabels: {
             anchor: 'end',
             align: 'end',
-            rotation: -90,
-            offset: 2,
+            rotation: mode === 'all' ? -90 : 0,
+            offset: mode === 'all' ? 2 : 3,
             clamp: false,
-            color: pal.muted,
-            font: { family: "'Inter', system-ui, sans-serif", size: 8.5, weight: '600' },
+            color: (ctx) => (ctx.datasetIndex === lastIdx ? pal.text : pal.muted),
+            font: {
+              family: "'Inter', system-ui, sans-serif",
+              size: 8.5,
+              weight: '700',
+            },
             formatter: (val) => (val > 0 ? opts.labelFmt(val) : ''),
             display: (ctx) => {
+              if (mode === 'none') return false;
               const v = ctx.dataset.data[ctx.dataIndex];
               if (!v || v <= 0) return false;
-              const chartArea = ctx.chart.chartArea;
-              if (chartArea && chartArea.width < 380) {
-                return ctx.datasetIndex === ctx.chart.data.datasets.length - 1;
+              if (mode === 'latest') {
+                const area = ctx.chart.chartArea;
+                if (area && area.width < 430) return false;
+                return ctx.datasetIndex === lastIdx;
               }
               return true;
             },
@@ -292,13 +274,13 @@
             grid: { display: false },
             ticks: {
               color: pal.muted,
-              font: { family: "'Inter', system-ui, sans-serif", size: 10.5, weight: '500' },
+              font: { family: "'Inter', system-ui, sans-serif", size: 10.5, weight: '600' },
             },
             border: { color: pal.grid },
           },
           y: {
             beginAtZero: true,
-            grace: '24%',
+            grace: mode === 'none' ? '10%' : '20%',
             grid: { color: pal.grid },
             border: { display: false },
             ticks: {
@@ -320,11 +302,18 @@
 
     const labels = colMonthly.map((m) => fmtMonthShortFromYM(m.ym));
     const values = colMonthly.map((m) => m[field]);
-    const activeMes = opts.activeMes;
+    const maxVal = values.length > 0 ? Math.max(...values) : 0;
+    const baseColor = opts.baseColor(pal);
+    const peakColor = opts.peakColor(pal);
 
+    // Só esmaece os demais meses quando o usuário filtrou manualmente um mês específico
     const bgColors = colMonthly.map((m) => {
-      if (!activeMes || m.ym === activeMes) return opts.barColor(pal);
-      return pal.isDark ? 'rgba(76, 147, 255, 0.34)' : 'rgba(59, 130, 246, 0.38)';
+      if (opts.hasManualMes) {
+        return m.ym === opts.activeMes
+          ? peakColor
+          : (pal.isDark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(148, 163, 184, 0.34)');
+      }
+      return m[field] === maxVal && maxVal > 0 ? peakColor : baseColor;
     });
 
     if (instances[canvasId]) instances[canvasId].destroy();
@@ -338,9 +327,9 @@
             label: opts.seriesLabel,
             data: values,
             backgroundColor: bgColors,
-            borderRadius: 1,
+            borderRadius: 3,
             borderSkipped: false,
-            maxBarThickness: 38,
+            maxBarThickness: 42,
           },
         ],
       },
@@ -368,8 +357,8 @@
             backgroundColor: pal.tooltipBg,
             titleColor: '#f8fafc',
             bodyColor: '#f1f5f9',
-            padding: 9,
-            cornerRadius: 4,
+            padding: 10,
+            cornerRadius: 6,
             callbacks: {
               title: (items) => {
                 const idx = items[0] ? items[0].dataIndex : -1;
@@ -383,7 +372,7 @@
             align: 'end',
             offset: 2,
             color: pal.text,
-            font: { family: "'Inter', system-ui, sans-serif", size: 9.5, weight: '600' },
+            font: { family: "'Inter', system-ui, sans-serif", size: 9.5, weight: '700' },
             formatter: (val) => (val > 0 ? opts.labelFmt(val) : ''),
           },
         },
@@ -392,7 +381,7 @@
             grid: { display: false },
             ticks: {
               color: pal.muted,
-              font: { family: "'Inter', system-ui, sans-serif", size: 10.5, weight: '500' },
+              font: { family: "'Inter', system-ui, sans-serif", size: 10.5, weight: '600' },
             },
             border: { color: pal.grid },
           },
@@ -413,16 +402,18 @@
     });
   }
 
-  function renderAll(result, onMonthClick, onDrillClick, activeView) {
+  function renderAll(result, onMonthClick, onDrillClick, activeView, labelMode) {
     if (!result) return;
 
-    // Funil operacional (sempre visível na Visão Geral)
-    renderFunnelFlow(result, onDrillClick);
+    if (!activeView || activeView === 'overview') {
+      renderOperationsPipeline(result, onDrillClick);
+    }
 
     if (!window.Chart) return;
     registerPluginIfReady();
 
     const { years, compFin, compPecas, colMonthly } = result.charts;
+    const mode = labelMode || 'latest';
 
     const finOpts = {
       tooltipFmt: (v) => fmtCurrency(v),
@@ -435,28 +426,33 @@
       tickFmt: (v) => fmtCompactPieces(v) || '0',
     };
 
+    const colCommon = {
+      activeMes: result.active.mes,
+      hasManualMes: Boolean(result.active.hasManualMes),
+    };
+
     if (!activeView || activeView === 'overview') {
-      renderAnnualChart('chartCompFin', years, compFin, finOpts);
-      renderAnnualChart('chartCompPecas', years, compPecas, pecOpts);
+      renderAnnualChart('chartCompFin', years, compFin, finOpts, mode);
+      renderAnnualChart('chartCompPecas', years, compPecas, pecOpts, mode);
       renderCollectionChart(
         'chartColFin',
         colMonthly,
         'val',
-        { ...finOpts, seriesLabel: 'Financeiro', activeMes: result.active.mes, barColor: (p) => p.barPrimary },
+        { ...finOpts, ...colCommon, seriesLabel: 'Financeiro', baseColor: (p) => p.colFin, peakColor: (p) => p.colFinPeak },
         onMonthClick
       );
       renderCollectionChart(
         'chartColPecas',
         colMonthly,
         'pecas',
-        { ...pecOpts, seriesLabel: 'Peças', activeMes: result.active.mes, barColor: (p) => p.barSecondary },
+        { ...pecOpts, ...colCommon, seriesLabel: 'Peças', baseColor: (p) => p.colPecas, peakColor: (p) => p.colPecasPeak },
         onMonthClick
       );
     }
 
     if (activeView === 'annual') {
-      renderAnnualChart('chartCompFinFull', years, compFin, finOpts);
-      renderAnnualChart('chartCompPecasFull', years, compPecas, pecOpts);
+      renderAnnualChart('chartCompFinFull', years, compFin, finOpts, mode);
+      renderAnnualChart('chartCompPecasFull', years, compPecas, pecOpts, mode);
     }
 
     if (activeView === 'collection') {
@@ -464,14 +460,14 @@
         'chartColFinFull',
         colMonthly,
         'val',
-        { ...finOpts, seriesLabel: 'Financeiro', activeMes: result.active.mes, barColor: (p) => p.barPrimary },
+        { ...finOpts, ...colCommon, seriesLabel: 'Financeiro', baseColor: (p) => p.colFin, peakColor: (p) => p.colFinPeak },
         onMonthClick
       );
       renderCollectionChart(
         'chartColPecasFull',
         colMonthly,
         'pecas',
-        { ...pecOpts, seriesLabel: 'Peças', activeMes: result.active.mes, barColor: (p) => p.barSecondary },
+        { ...pecOpts, ...colCommon, seriesLabel: 'Peças', baseColor: (p) => p.colPecas, peakColor: (p) => p.colPecasPeak },
         onMonthClick
       );
     }

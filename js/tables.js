@@ -29,6 +29,15 @@
     return ((part / total) * 100).toFixed(2).replace('.', ',') + '%';
   }
 
+  function pctBarCell(part, total, isTeal) {
+    const ratio = total > 0 ? Math.max(0, Math.min(100, (part / total) * 100)) : 0;
+    const text = ratio.toFixed(1).replace('.', ',') + '%';
+    return `<div class="pct-bar-cell">
+      <div class="pct-track" aria-hidden="true"><div class="pct-fill ${isTeal ? 'teal' : ''}" style="width: ${ratio.toFixed(1)}%;"></div></div>
+      <span>${text}</span>
+    </div>`;
+  }
+
   function statusTag(code) {
     const cls = code === '18' ? 's18' : (code === '46' ? 's46' : '');
     const label = code === '37' ? '37 · Picking' : (code === '46' ? '46 · Conf.' : (code === '18' ? '18 · Fat.' : code));
@@ -55,12 +64,21 @@
           cells: [
             { html: escapeHtml(fmtYearMonthBR(m.ym)) },
             { html: escapeHtml(fmtCurrency(m.val)), cls: 'num' },
-            { html: escapeHtml(pct(m.val, totVal)), cls: 'num pct-muted' },
+            { html: pctBarCell(m.val, totVal, false), cls: 'num pct-muted' },
             { html: escapeHtml(fmtInt(m.pecas)), cls: 'num' },
-            { html: escapeHtml(pct(m.pecas, totPec)), cls: 'num pct-muted' },
+            { html: pctBarCell(m.pecas, totPec, true), cls: 'num pct-muted' },
             { html: escapeHtml(fmtTicket(m.pecas > 0 ? m.val / m.pecas : 0)), cls: 'num' },
           ],
         })),
+        tfoot: list.length > 0 ? `
+          <tr>
+            <td>Total (${list.length} meses)</td>
+            <td class="num">${escapeHtml(fmtCurrency(totVal))}</td>
+            <td class="num">100,0%</td>
+            <td class="num">${escapeHtml(fmtInt(totPec))}</td>
+            <td class="num">100,0%</td>
+            <td class="num">${escapeHtml(fmtTicket(totPec > 0 ? totVal / totPec : 0))}</td>
+          </tr>` : '',
       };
     }
 
@@ -90,11 +108,14 @@
             { html: escapeHtml(fmtCurrency(r.valor)), cls: 'num' },
           ],
         })),
+        tfoot: '',
       };
     }
 
     // shipping (271K)
     const list = agg.drill['271K'] || [];
+    const totNotas = list.reduce((s, r) => s + r.notas, 0);
+    const totPec = list.reduce((s, r) => s + r.pecas, 0);
     const totVal = list.reduce((s, r) => s + r.valor, 0);
     return {
       meta: 'Embarques registrados na 271K',
@@ -116,9 +137,17 @@
           { html: escapeHtml(fmtInt(r.notas)), cls: 'num' },
           { html: escapeHtml(fmtInt(r.pecas)), cls: 'num' },
           { html: escapeHtml(fmtCurrency(r.valor)), cls: 'num' },
-          { html: escapeHtml(pct(r.valor, totVal)), cls: 'num pct-muted' },
+          { html: pctBarCell(r.valor, totVal, false), cls: 'num pct-muted' },
         ],
       })),
+      tfoot: list.length > 0 ? `
+        <tr>
+          <td colspan="3">Total (${list.length} embarques)</td>
+          <td class="num">${escapeHtml(fmtInt(totNotas))}</td>
+          <td class="num">${escapeHtml(fmtInt(totPec))}</td>
+          <td class="num">${escapeHtml(fmtCurrency(totVal))}</td>
+          <td class="num">100,0%</td>
+        </tr>` : '',
     };
   }
 
@@ -151,6 +180,9 @@
       ).join('');
     }
 
+    const foot = el('inlineTfoot');
+    if (foot) foot.innerHTML = q ? '' : (spec.tfoot || '');
+
     el('inlineCountText').textContent = `${fmtInt(total)} registro(s)`;
     el('inlineRangeText').textContent = total === 0 ? '0–0 de 0' : `${startIdx + 1}–${endIdx} de ${fmtInt(total)}`;
     el('btnPagePrev').disabled = state.page <= 1;
@@ -159,22 +191,19 @@
 
   function renderAnnualMatrix(agg) {
     const years = agg.charts.years || [];
+    const totals = agg.charts.annualTotals || {};
     const months = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
     let th = '<tr><th>Mês</th>';
-    years.forEach((y) => {
-      th += `<th class="num">Fin. ${escapeHtml(y)}</th>`;
-    });
+    years.forEach((y) => { th += `<th class="num">Fin. ${escapeHtml(y)}</th>`; });
     if (years.length >= 2) {
       th += `<th class="num">Δ ${escapeHtml(years[years.length - 1])} vs ${escapeHtml(years[years.length - 2])}</th>`;
     }
-    years.forEach((y) => {
-      th += `<th class="num">Peças ${escapeHtml(y)}</th>`;
-    });
+    years.forEach((y) => { th += `<th class="num">Peças ${escapeHtml(y)}</th>`; });
     th += '</tr>';
     el('annualThead').innerHTML = th;
 
-    const rowsHtml = months.map((mName, idx) => {
+    el('annualTbody').innerHTML = months.map((mName, idx) => {
       let tr = `<tr><td>${mName}</td>`;
       years.forEach((y) => {
         const val = (agg.charts.compFin[y] && agg.charts.compFin[y][idx]) || 0;
@@ -187,8 +216,7 @@
         const vPrev = (agg.charts.compFin[yPrev] && agg.charts.compFin[yPrev][idx]) || 0;
         if (vPrev > 0 && vCur > 0) {
           const d = ((vCur - vPrev) / vPrev) * 100;
-          const cls = d >= 0 ? 'pct-pos' : 'pct-neg';
-          tr += `<td class="num ${cls}">${d >= 0 ? '+' : ''}${d.toFixed(1).replace('.', ',')}%</td>`;
+          tr += `<td class="num ${d >= 0 ? 'pct-pos' : 'pct-neg'}">${d >= 0 ? '+' : ''}${d.toFixed(1).replace('.', ',')}%</td>`;
         } else {
           tr += '<td class="num pct-muted">—</td>';
         }
@@ -201,7 +229,27 @@
       return tr;
     }).join('');
 
-    el('annualTbody').innerHTML = rowsHtml;
+    const foot = el('annualTfoot');
+    if (foot && years.length > 0) {
+      let tf = '<tr><td>Total Anual</td>';
+      years.forEach((y) => {
+        tf += `<td class="num">${escapeHtml(fmtCurrency((totals[y] && totals[y].fin) || 0))}</td>`;
+      });
+      if (years.length >= 2) {
+        const yoy = agg.charts.annualYoY;
+        if (yoy && yoy.finPct !== null) {
+          const cls = yoy.finPct >= 0 ? 'pct-pos' : 'pct-neg';
+          tf += `<td class="num ${cls}">${yoy.finPct >= 0 ? '+' : ''}${yoy.finPct.toFixed(1).replace('.', ',')}%</td>`;
+        } else {
+          tf += '<td class="num">—</td>';
+        }
+      }
+      years.forEach((y) => {
+        tf += `<td class="num">${escapeHtml(fmtInt((totals[y] && totals[y].pecas) || 0))}</td>`;
+      });
+      tf += '</tr>';
+      foot.innerHTML = tf;
+    }
   }
 
   function renderCollectionTable(agg) {
@@ -224,12 +272,25 @@
       <tr>
         <td>${escapeHtml(fmtYearMonthBR(m.ym))}</td>
         <td class="num">${escapeHtml(fmtCurrency(m.val))}</td>
-        <td class="num pct-muted">${escapeHtml(pct(m.val, totVal))}</td>
+        <td class="num pct-muted">${pctBarCell(m.val, totVal, false)}</td>
         <td class="num">${escapeHtml(fmtInt(m.pecas))}</td>
-        <td class="num pct-muted">${escapeHtml(pct(m.pecas, totPec))}</td>
+        <td class="num pct-muted">${pctBarCell(m.pecas, totPec, true)}</td>
         <td class="num">${escapeHtml(fmtTicket(m.pecas > 0 ? m.val / m.pecas : 0))}</td>
       </tr>
     `).join('') || '<tr class="empty-row"><td colspan="6">Nenhum registro de coleção carregado.</td></tr>';
+
+    const foot = el('colTfoot');
+    if (foot) {
+      foot.innerHTML = list.length > 0 ? `
+        <tr>
+          <td>Total (${list.length} meses)</td>
+          <td class="num">${escapeHtml(fmtCurrency(totVal))}</td>
+          <td class="num">100,0%</td>
+          <td class="num">${escapeHtml(fmtInt(totPec))}</td>
+          <td class="num">100,0%</td>
+          <td class="num">${escapeHtml(fmtTicket(totPec > 0 ? totVal / totPec : 0))}</td>
+        </tr>` : '';
+    }
   }
 
   function renderQueueViewTable(agg) {
@@ -283,6 +344,9 @@
     if (term) {
       list = list.filter((r) => `${r.embarque} ${r.transportadora} ${r.situacao}`.toLowerCase().includes(term));
     }
+    const totNotas = list.reduce((s, r) => s + r.notas, 0);
+    const totVol = list.reduce((s, r) => s + r.volumes, 0);
+    const totPec = list.reduce((s, r) => s + r.pecas, 0);
     const totVal = list.reduce((s, r) => s + r.valor, 0);
 
     el('shipThead').innerHTML = `
@@ -310,10 +374,24 @@
         <td class="num">${escapeHtml(fmtInt(r.volumes))}</td>
         <td class="num">${escapeHtml(fmtInt(r.pecas))}</td>
         <td class="num">${escapeHtml(fmtCurrency(r.valor))}</td>
-        <td class="num pct-muted">${escapeHtml(pct(r.valor, totVal))}</td>
+        <td class="num pct-muted">${pctBarCell(r.valor, totVal, false)}</td>
         <td>${escapeHtml(r.formaColeta || '—')}</td>
       </tr>
     `).join('') || '<tr class="empty-row"><td colspan="10">Nenhum embarque encontrado na 271K.</td></tr>';
+
+    const foot = el('shipTfoot');
+    if (foot) {
+      foot.innerHTML = list.length > 0 ? `
+        <tr>
+          <td colspan="4">Total (${list.length} embarques)</td>
+          <td class="num">${escapeHtml(fmtInt(totNotas))}</td>
+          <td class="num">${escapeHtml(fmtInt(totVol))}</td>
+          <td class="num">${escapeHtml(fmtInt(totPec))}</td>
+          <td class="num">${escapeHtml(fmtCurrency(totVal))}</td>
+          <td class="num">100,0%</td>
+          <td></td>
+        </tr>` : '';
+    }
   }
 
   function bindControls(onRefresh) {
