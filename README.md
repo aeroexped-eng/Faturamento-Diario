@@ -10,7 +10,7 @@ Aplicativo web **zero-build** (HTML + CSS + JS puro) que recria o dashboard de f
 - **Modo mesclagem (merge):** atualize apenas a `271I` ou a `271K` sem precisar reenviar o histórico anual `10RA`.
 - **Persistência local (IndexedDB):** os dados processados ficam salvos no seu navegador e carregam instantaneamente ao reabrir a página (com botão para limpar o cache).
 - **Modo Demonstração:** botão **"Carregar dados de demonstração"** com dados 100% fictícios para testar o layout e os gráficos imediatamente no GitHub Pages.
-- **Layout 16:9 + Modo TV:** pensado para monitores executivos e TVs, com tela cheia (`ESC` para sair) e tema Claro/Escuro.
+- **Layout analítico com sidebar e múltiplas visões:** inspirado em dashboards clássicos de análise (Google Analytics), com navegação lateral (`Visão Geral`, `Comparativo Anual`, `Coleção Mês`, `Fila 271I`, `Embarques 271K`), busca de relatórios, faixa de **Segmentos** (`Todos os Dados` / `+ Adicionar Segmento`), **funil de fluxo operacional** (`37 → 46 → 18 → Embarcado`), **tabela analítica paginada** com abas e suporte completo a **Tema Claro/Escuro** e **Modo TV**.
 - **Filtros discretos:** Data (dia), Mês, UF e Representante (clicando nas barras dos gráficos de coleção também alterna o filtro de mês).
 - **Drill-down interativo + Exportação CSV:** clique nos cards operacionais (`271I` e `271K`) para abrir a tabela detalhada com busca, ordenação, alternância **Por Pedido / Por Item** (`271I`) e exportação CSV (UTF-8 com BOM para abrir corretamente no Excel).
 - **Suporte opcional a Leadtime (`10S5`):** como o arquivo `10S5` está desatualizado, os 3 cards de Leadtime ficam ocultos por padrão e aparecem automaticamente se uma aba ou arquivo `10S5` for carregado no futuro.
@@ -28,9 +28,10 @@ Aplicativo web **zero-build** (HTML + CSS + JS puro) que recria o dashboard de f
 │   ├── demo-data.js    # Gerador determinístico de dados fictícios
 │   ├── parser.js       # Web Worker + SheetJS (com fallback main-thread)
 │   ├── aggregator.js   # Regras de negócio, KPIs e filtros
-│   ├── charts.js       # 4 gráficos em Chart.js + chartjs-plugin-datalabels
+│   ├── charts.js       # Funil operacional + 4 gráficos em Chart.js + datalabels
+│   ├── tables.js       # Tabela analítica paginada e tabelas das sub-views
 │   ├── modal.js        # Modal de drill-down (271I e 271K)
-│   └── app.js          # Orquestração da interface, drag-and-drop e Modo TV
+│   └── app.js          # Orquestração da interface, navegação, drag-and-drop e Modo TV
 ├── .gitignore          # Bloqueia dados reais (.xlsx, .pbix, .pdf, .docx, etc.)
 └── README.md
 ```

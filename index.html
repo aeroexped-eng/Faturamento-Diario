@@ -6,7 +6,7 @@
   <title>Análise de Faturamento</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
 
   <!-- Bibliotecas CDN (zero-build) -->
@@ -22,6 +22,7 @@
   <script defer src="js/aggregator.js"></script>
   <script defer src="js/charts.js"></script>
   <script defer src="js/modal.js"></script>
+  <script defer src="js/tables.js"></script>
   <script defer src="js/app.js"></script>
 </head>
 <body>
@@ -49,279 +50,569 @@
     <span>Sair do Modo TV</span>
   </button>
 
-  <div class="app-shell">
-    <!-- Cabeçalho executivo -->
-    <header class="topbar">
-      <div class="topbar-brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Backdrop mobile para sidebar -->
+  <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
+
+  <div class="ga-shell">
+    <!-- Sidebar fixa à esquerda (estilo Google Analytics) -->
+    <aside id="sidebar" class="sidebar" aria-label="Navegação de relatórios">
+      <div class="sidebar-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8" />
+          <path d="m21 21-4.3-4.3" />
+        </svg>
+        <input id="sidebarSearch" type="search" placeholder="Buscar relatórios..." aria-label="Buscar relatórios" />
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-group-label">Relatórios</div>
+
+        <button class="nav-item active" type="button" data-view="overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <polyline points="12 7 12 12 15 14" />
+          </svg>
+          <span>Visão Geral</span>
+        </button>
+
+        <button class="nav-item" type="button" data-view="annual">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 3v18h18" />
-            <rect x="7" y="12" width="3" height="6" rx="1" />
-            <rect x="12" y="8" width="3" height="10" rx="1" />
-            <rect x="17" y="5" width="3" height="13" rx="1" />
+            <rect x="7" y="12" width="3" height="6" />
+            <rect x="12" y="7" width="3" height="11" />
+            <rect x="17" y="10" width="3" height="8" />
           </svg>
+          <span>Comparativo Anual</span>
+        </button>
+
+        <button class="nav-item" type="button" data-view="collection">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21.21 15.89A10 10 0 1 1 8 2.83" />
+            <path d="M22 12A10 10 0 0 0 12 2v10z" />
+          </svg>
+          <span>Coleção Mês</span>
+        </button>
+
+        <div class="nav-divider"></div>
+        <div class="nav-group-label">Operação</div>
+
+        <button class="nav-item" type="button" data-view="queue">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+            <line x1="4" y1="22" x2="4" y2="15" />
+          </svg>
+          <span>Fila 271I</span>
+        </button>
+
+        <div class="nav-sublist" aria-label="Status da 271I">
+          <button class="nav-subitem" type="button" data-drill="271I:37">
+            <span>Picking</span>
+            <span id="navCount37" class="nav-count">—</span>
+          </button>
+          <button class="nav-subitem" type="button" data-drill="271I:46">
+            <span>Conferência</span>
+            <span id="navCount46" class="nav-count">—</span>
+          </button>
+          <button class="nav-subitem" type="button" data-drill="271I:18">
+            <span>Faturamento</span>
+            <span id="navCount18" class="nav-count">—</span>
+          </button>
         </div>
-        <div class="brand-titles">
-          <h1>Análise de Faturamento</h1>
-          <div class="brand-meta">
-            <span id="sourceBadge" class="status-badge">Aguardando dados</span>
-            <span id="filterActivePill" class="filter-pill" hidden>Filtros ativos</span>
+
+        <button class="nav-item" type="button" data-view="shipping">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="1" y="3" width="15" height="13" />
+            <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
+            <circle cx="5.5" cy="18.5" r="2.5" />
+            <circle cx="18.5" cy="18.5" r="2.5" />
+          </svg>
+          <span>Embarques 271K</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-meta-row">
+          <span class="meta-label">Fonte ativa</span>
+          <span id="sourceBadge" class="status-badge">Aguardando</span>
+        </div>
+        <div class="sidebar-meta-row">
+          <span class="meta-label">Atualizado em</span>
+          <strong id="lastUpdatedText" class="meta-value">—</strong>
+        </div>
+        <button id="btnClearCache" class="sidebar-link-btn danger" type="button">Limpar cache local</button>
+      </div>
+    </aside>
+
+    <!-- Área principal do relatório -->
+    <div class="main-column">
+      <!-- Top Header plano estilo Google Analytics -->
+      <header class="report-header">
+        <div class="report-title-row">
+          <div class="report-title-left">
+            <button id="btnMenuMobile" class="menu-mobile-btn" type="button" aria-label="Abrir menu de relatórios">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="3" y1="6" x2="21" y2="6" />
+                <line x1="3" y1="12" x2="21" y2="12" />
+                <line x1="3" y1="18" x2="21" y2="18" />
+              </svg>
+            </button>
+            <h1 id="viewTitle">Análise de Faturamento</h1>
+          </div>
+
+          <div class="date-range-picker" title="Data de referência dos indicadores diários">
+            <span class="date-prefix">Ref.</span>
+            <input id="filterDia" type="date" aria-label="Data de referência" />
+            <span id="dateRangeSuffix" class="date-suffix"></span>
           </div>
         </div>
-      </div>
 
-      <div class="topbar-actions">
-        <div class="updated-box" title="Data/hora da última carga de dados">
-          <span class="updated-label">Última Atualização</span>
-          <strong id="lastUpdatedText">—</strong>
+        <div class="report-actions-bar">
+          <div class="actions-left">
+            <button id="btnOpenUpload" class="flat-action" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              <span>Importar</span>
+            </button>
+
+            <button id="btnExportActive" class="flat-action" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span>Exportar CSV</span>
+            </button>
+
+            <button id="btnToggleFilters" class="flat-action" type="button" aria-expanded="false" aria-controls="filterBar">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+              </svg>
+              <span>Filtros</span>
+            </button>
+
+            <button id="btnToggleTheme" class="flat-action" type="button" aria-label="Alternar tema claro/escuro">
+              <svg id="iconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2" /><path d="M12 20v2" />
+                <path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
+                <path d="M2 12h2" /><path d="M20 12h2" />
+                <path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+              </svg>
+              <svg id="iconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+              <span id="themeLabel">Escuro</span>
+            </button>
+
+            <button id="btnTvMode" class="flat-action" type="button" aria-label="Ativar Modo TV">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 3h6v6" />
+                <path d="M9 21H3v-6" />
+                <path d="M21 3l-7 7" />
+                <path d="M3 21l7-7" />
+              </svg>
+              <span>Modo TV</span>
+            </button>
+          </div>
+
+          <div class="actions-right">
+            <span id="precisionNote" class="precision-note">Processamento local (100% da base carregada).</span>
+            <span id="filterActivePill" class="filter-pill" hidden>Filtro ativo</span>
+          </div>
         </div>
+      </header>
 
-        <button id="btnOpenUpload" class="icon-btn primary-ghost" type="button" title="Importar planilha(s) Excel">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="17 8 12 3 7 8" />
-            <line x1="12" y1="3" x2="12" y2="15" />
-          </svg>
-          <span class="btn-label">Importar</span>
-        </button>
-
-        <button id="btnToggleFilters" class="icon-btn" type="button" aria-expanded="false" aria-controls="filterBar" title="Mostrar ou ocultar filtros">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-          </svg>
-          <span class="btn-label">Filtros</span>
-        </button>
-
-        <button id="btnToggleTheme" class="icon-btn" type="button" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">
-          <svg id="iconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="4" />
-            <path d="M12 2v2" /><path d="M12 20v2" />
-            <path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
-            <path d="M2 12h2" /><path d="M20 12h2" />
-            <path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
-          </svg>
-          <svg id="iconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-          </svg>
-        </button>
-
-        <button id="btnTvMode" class="icon-btn" type="button" title="Modo TV (Tela Cheia)" aria-label="Ativar Modo TV">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M15 3h6v6" />
-            <path d="M9 21H3v-6" />
-            <path d="M21 3l-7 7" />
-            <path d="M3 21l7-7" />
-          </svg>
-          <span class="btn-label">TV</span>
-        </button>
-      </div>
-    </header>
-
-    <!-- Barra discreta de filtros -->
-    <section id="filterBar" class="filter-bar" hidden aria-label="Filtros do dashboard">
-      <div class="filter-group">
-        <label for="filterDia">Data (Dia)</label>
-        <input id="filterDia" type="date" />
-      </div>
-      <div class="filter-group">
-        <label for="filterMes">Mês</label>
-        <select id="filterMes">
-          <option value="">Automático</option>
-        </select>
-      </div>
-      <div class="filter-group">
-        <label for="filterUf">UF</label>
-        <select id="filterUf">
-          <option value="">Todas as UFs</option>
-        </select>
-      </div>
-      <div class="filter-group filter-group-wide">
-        <label for="filterRep">Representante</label>
-        <select id="filterRep">
-          <option value="">Todos os representantes</option>
-        </select>
-      </div>
-      <div class="filter-actions">
-        <button id="btnClearFilters" class="btn-subtle" type="button">Limpar filtros</button>
-        <button id="btnLoadDemoInline" class="btn-subtle" type="button">Carregar demo</button>
-        <button id="btnClearCache" class="btn-subtle danger" type="button">Limpar cache</button>
-      </div>
-    </section>
-
-    <!-- Conteúdo principal 16:9 -->
-    <main class="dashboard">
-      <!-- Linha superior: 6 KPIs de faturamento -->
-      <section class="kpi-top-grid" aria-label="Indicadores de faturamento">
-        <article class="kpi-card">
-          <div class="kpi-title">Peças Dia</div>
-          <div id="kpiPecasDia" class="kpi-value">—</div>
-          <div id="kpiPecasDiaSub" class="kpi-sub">Ref.: —</div>
-        </article>
-        <article class="kpi-card kpi-highlight">
-          <div class="kpi-title">Financeiro Dia</div>
-          <div id="kpiFinDia" class="kpi-value">—</div>
-          <div id="kpiFinDiaSub" class="kpi-sub">Ref.: —</div>
-        </article>
-        <article class="kpi-card">
-          <div class="kpi-title">Peças Mês</div>
-          <div id="kpiPecasMes" class="kpi-value">—</div>
-          <div id="kpiPecasMesSub" class="kpi-sub">Ref.: —</div>
-        </article>
-        <article class="kpi-card kpi-highlight">
-          <div class="kpi-title">Financeiro Mês</div>
-          <div id="kpiFinMes" class="kpi-value">—</div>
-          <div id="kpiFinMesSub" class="kpi-sub">Ref.: —</div>
-        </article>
-        <article class="kpi-card">
-          <div class="kpi-title">Peças Coleção</div>
-          <div id="kpiPecasCol" class="kpi-value">—</div>
-          <div id="kpiPecasColSub" class="kpi-sub">Acumulado coleção</div>
-        </article>
-        <article class="kpi-card kpi-highlight">
-          <div class="kpi-title">Valor Financeiro Coleção</div>
-          <div id="kpiFinCol" class="kpi-value">—</div>
-          <div id="kpiFinColSub" class="kpi-sub">Líquido coleção</div>
-        </article>
+      <!-- Barra discreta de filtros (expande ao clicar em "Filtros" ou "+ Segmento") -->
+      <section id="filterBar" class="filter-bar" hidden aria-label="Filtros do relatório">
+        <div class="filter-group">
+          <label for="filterMes">Mês de referência</label>
+          <select id="filterMes">
+            <option value="">Automático</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label for="filterUf">UF</label>
+          <select id="filterUf">
+            <option value="">Todas as UFs</option>
+          </select>
+        </div>
+        <div class="filter-group filter-group-wide">
+          <label for="filterRep">Representante</label>
+          <select id="filterRep">
+            <option value="">Todos os representantes</option>
+          </select>
+        </div>
+        <div class="filter-actions">
+          <button id="btnClearFilters" class="btn-outline" type="button">Limpar filtros</button>
+          <button id="btnLoadDemoInline" class="btn-outline" type="button">Dados de demo</button>
+        </div>
       </section>
 
-      <!-- Área central: 4 gráficos -->
-      <section class="charts-grid" aria-label="Gráficos comparativos">
-        <article class="chart-card">
-          <header class="chart-header">
-            <h2>Comparativo Financeiro Anual</h2>
-            <span class="chart-hint">Mensal por ano (R$)</span>
-          </header>
-          <div class="chart-canvas-wrap">
-            <canvas id="chartCompFin"></canvas>
+      <!-- Corpo rolável do relatório -->
+      <main class="report-body">
+        <!-- Faixa de Segmentos (assinatura visual do GA) -->
+        <section class="segments-strip" aria-label="Segmentos ativos">
+          <div class="segment-card active">
+            <div class="segment-ring ring-blue" aria-hidden="true"></div>
+            <div class="segment-text">
+              <strong>Todos os Dados</strong>
+              <span id="segBaseDesc">100,00% da base ativa</span>
+            </div>
           </div>
-        </article>
 
-        <article class="chart-card">
-          <header class="chart-header">
-            <h2>Comparativo Peças Anual</h2>
-            <span class="chart-hint">Mensal por ano (un.)</span>
-          </header>
-          <div class="chart-canvas-wrap">
-            <canvas id="chartCompPecas"></canvas>
-          </div>
-        </article>
+          <button id="btnAddSegment" class="segment-card add-segment" type="button">
+            <div class="segment-ring ring-empty" aria-hidden="true"></div>
+            <div class="segment-text">
+              <strong id="segFilterTitle">+ Adicionar Segmento</strong>
+              <span id="segFilterDesc">Filtrar por mês, UF ou representante</span>
+            </div>
+          </button>
+        </section>
 
-        <div class="charts-side-stack">
-          <article class="chart-card">
-            <header class="chart-header">
-              <h2>Financeiro Coleção Mês</h2>
-              <span class="chart-hint">R$ líquido</span>
+        <!-- Legenda compacta da faixa de indicadores -->
+        <div class="report-legend">
+          <span class="legend-item"><i class="swatch swatch-blue"></i> Volume ativo</span>
+          <span class="legend-item"><i class="swatch swatch-grey"></i> Fluxo / Progressão</span>
+          <span class="legend-item"><i class="swatch swatch-red"></i> Pendências na fila (271I)</span>
+        </div>
+
+        <!-- VIEW: Visão Geral -->
+        <div id="viewOverview" class="view-section">
+          <!-- Bloco de KPIs em grade de 1px (mesmo estilo limpo dos cabeçalhos do funil GA) -->
+          <section class="kpi-ribbon" aria-label="Indicadores de faturamento">
+            <div class="ribbon-cell">
+              <span class="ribbon-label">Peças Dia</span>
+              <strong id="kpiPecasDia" class="ribbon-value">—</strong>
+              <span id="kpiPecasDiaSub" class="ribbon-meta">Ref.: —</span>
+            </div>
+            <div class="ribbon-cell">
+              <span class="ribbon-label">Financeiro Dia</span>
+              <strong id="kpiFinDia" class="ribbon-value">—</strong>
+              <span id="kpiFinDiaSub" class="ribbon-meta">Ref.: —</span>
+            </div>
+            <div class="ribbon-cell">
+              <span class="ribbon-label">Peças Mês</span>
+              <strong id="kpiPecasMes" class="ribbon-value">—</strong>
+              <span id="kpiPecasMesSub" class="ribbon-meta">Mês: —</span>
+            </div>
+            <div class="ribbon-cell">
+              <span class="ribbon-label">Financeiro Mês</span>
+              <strong id="kpiFinMes" class="ribbon-value">—</strong>
+              <span id="kpiFinMesSub" class="ribbon-meta">Mês: —</span>
+            </div>
+            <div class="ribbon-cell">
+              <span class="ribbon-label">Peças Coleção</span>
+              <strong id="kpiPecasCol" class="ribbon-value">—</strong>
+              <span id="kpiPecasColSub" class="ribbon-meta">Acumulado</span>
+            </div>
+            <div class="ribbon-cell">
+              <span class="ribbon-label">Financeiro Coleção</span>
+              <strong id="kpiFinCol" class="ribbon-value">—</strong>
+              <span id="kpiFinColSub" class="ribbon-meta">Ticket: <em id="kpiTicketMedio">—</em></span>
+            </div>
+          </section>
+
+          <!-- Painel principal de Funil / Fluxo Operacional (inspiração direta da imagem) -->
+          <section class="panel-card funnel-panel" aria-label="Fluxo operacional e de embarque">
+            <div id="funnelFlow" class="funnel-flow">
+              <!-- Preenchido dinamicamente por js/charts.js -->
+            </div>
+
+            <!-- Cards opcionais de Leadtime (somente se 10S5 carregada) -->
+            <div id="leadtimeStrip" class="leadtime-strip" hidden>
+              <div class="lt-cell">
+                <span>Leadtime Conferência <small>10S5</small></span>
+                <strong id="kpiLeadConf">—</strong>
+                <em>dias (média)</em>
+              </div>
+              <div class="lt-cell">
+                <span>Leadtime Faturamento <small>10S5</small></span>
+                <strong id="kpiLeadFat">—</strong>
+                <em>dias (média)</em>
+              </div>
+              <div class="lt-cell">
+                <span>Leadtime Expedição <small>10S5</small></span>
+                <strong id="kpiLeadExp">—</strong>
+                <em>dias (média)</em>
+              </div>
+            </div>
+          </section>
+
+          <!-- Gráficos comparativos (2 colunas + coleção) -->
+          <section class="charts-grid" aria-label="Gráficos comparativos">
+            <article class="panel-card chart-panel">
+              <header class="panel-head">
+                <h2>Comparativo Financeiro Anual</h2>
+                <span class="panel-sub">Mensal por ano (R$ líquido)</span>
+              </header>
+              <div class="chart-canvas-wrap">
+                <canvas id="chartCompFin"></canvas>
+              </div>
+            </article>
+
+            <article class="panel-card chart-panel">
+              <header class="panel-head">
+                <h2>Comparativo Peças Anual</h2>
+                <span class="panel-sub">Mensal por ano (unidades)</span>
+              </header>
+              <div class="chart-canvas-wrap">
+                <canvas id="chartCompPecas"></canvas>
+              </div>
+            </article>
+          </section>
+
+          <section class="charts-grid" aria-label="Gráficos mensais da coleção">
+            <article class="panel-card chart-panel chart-panel-sm">
+              <header class="panel-head">
+                <h2>Financeiro Coleção Mês</h2>
+                <span class="panel-sub">Clique em um mês para filtrar</span>
+              </header>
+              <div class="chart-canvas-wrap">
+                <canvas id="chartColFin"></canvas>
+              </div>
+            </article>
+
+            <article class="panel-card chart-panel chart-panel-sm">
+              <header class="panel-head">
+                <h2>Peças Coleção Mês</h2>
+                <span class="panel-sub">Clique em um mês para filtrar</span>
+              </header>
+              <div class="chart-canvas-wrap">
+                <canvas id="chartColPecas"></canvas>
+              </div>
+            </article>
+          </section>
+
+          <!-- Tabela analítica inferior (assinatura GA com abas, busca e paginação) -->
+          <section class="panel-card table-panel" aria-label="Tabela analítica detalhada">
+            <div class="table-toolbar">
+              <div class="ga-tabs" role="tablist" aria-label="Fonte da tabela">
+                <button type="button" class="ga-tab active" data-tab="colecao" role="tab" aria-selected="true">Coleção Mês</button>
+                <button type="button" class="ga-tab" data-tab="queue" role="tab" aria-selected="false">Fila 271I</button>
+                <button type="button" class="ga-tab" data-tab="shipping" role="tab" aria-selected="false">Embarques 271K</button>
+              </div>
+
+              <span id="tableMetaText" class="table-meta-text">% de participação no total</span>
+
+              <div class="table-search-box">
+                <input id="inlineTableSearch" type="search" placeholder="Buscar na tabela..." aria-label="Buscar na tabela" />
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+              </div>
+            </div>
+
+            <div class="ga-table-wrap">
+              <table class="ga-table">
+                <thead id="inlineThead"></thead>
+                <tbody id="inlineTbody"></tbody>
+              </table>
+            </div>
+
+            <div class="table-pagination">
+              <span id="inlineCountText" class="page-info">0 registros</span>
+              <div class="page-controls">
+                <label class="page-size-label">
+                  Linhas:
+                  <select id="inlinePageSize">
+                    <option value="10" selected>10</option>
+                    <option value="25">25</option>
+                    <option value="50">50</option>
+                  </select>
+                </label>
+                <span id="inlineRangeText" class="page-info">0–0 de 0</span>
+                <button id="btnPagePrev" class="page-btn" type="button" aria-label="Página anterior">&lsaquo;</button>
+                <button id="btnPageNext" class="page-btn" type="button" aria-label="Próxima página">&rsaquo;</button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- VIEW: Comparativo Anual (foco ampliado) -->
+        <div id="viewAnnual" class="view-section" hidden>
+          <section class="panel-card chart-panel chart-panel-lg">
+            <header class="panel-head">
+              <h2>Comparativo Financeiro Anual (R$)</h2>
+              <span class="panel-sub">Evolução mensal entre anos carregados</span>
             </header>
             <div class="chart-canvas-wrap">
-              <canvas id="chartColFin"></canvas>
+              <canvas id="chartCompFinFull"></canvas>
             </div>
-          </article>
+          </section>
 
-          <article class="chart-card">
-            <header class="chart-header">
-              <h2>Peças Coleção Mês</h2>
-              <span class="chart-hint">Unidades</span>
+          <section class="panel-card chart-panel chart-panel-lg">
+            <header class="panel-head">
+              <h2>Comparativo Peças Anual (un.)</h2>
+              <span class="panel-sub">Evolução mensal de volume</span>
             </header>
             <div class="chart-canvas-wrap">
-              <canvas id="chartColPecas"></canvas>
+              <canvas id="chartCompPecasFull"></canvas>
             </div>
-          </article>
+          </section>
+
+          <section class="panel-card table-panel">
+            <div class="table-toolbar">
+              <strong class="table-section-title">Matriz Mensal Comparativa</strong>
+              <span class="table-meta-text">Financeiro e peças lado a lado</span>
+            </div>
+            <div class="ga-table-wrap">
+              <table class="ga-table">
+                <thead id="annualThead"></thead>
+                <tbody id="annualTbody"></tbody>
+              </table>
+            </div>
+          </section>
         </div>
-      </section>
 
-      <!-- Linha inferior: indicadores operacionais (271I, Ticket Médio, 10S5 opcional, 271K) -->
-      <section id="kpiBottomGrid" class="kpi-bottom-grid" aria-label="Indicadores operacionais e de embarque">
-        <button class="kpi-card op-card clickable" type="button" data-drill="271I:37" title="Clique para ver detalhes (271I · código 37)">
-          <div class="op-top">
-            <span class="kpi-title">Aguardando Picking</span>
-            <span class="drill-chip" aria-hidden="true">37</span>
-          </div>
-          <div id="kpiPicking" class="kpi-value">—</div>
-          <div class="kpi-sub">271I · Qtde Reserva <span class="click-hint">↗</span></div>
-        </button>
+        <!-- VIEW: Coleção Mês -->
+        <div id="viewCollection" class="view-section" hidden>
+          <section class="kpi-ribbon kpi-ribbon-3">
+            <div class="ribbon-cell">
+              <span class="ribbon-label">Peças Coleção</span>
+              <strong id="colViewPecas" class="ribbon-value">—</strong>
+              <span class="ribbon-meta">Total acumulado</span>
+            </div>
+            <div class="ribbon-cell">
+              <span class="ribbon-label">Valor Financeiro Coleção</span>
+              <strong id="colViewFin" class="ribbon-value">—</strong>
+              <span class="ribbon-meta">Líquido acumulado</span>
+            </div>
+            <div class="ribbon-cell">
+              <span class="ribbon-label">Ticket Médio Peça</span>
+              <strong id="colViewTicket" class="ribbon-value">—</strong>
+              <span class="ribbon-meta">Valor ÷ Peças</span>
+            </div>
+          </section>
 
-        <button class="kpi-card op-card clickable" type="button" data-drill="271I:46" title="Clique para ver detalhes (271I · código 46)">
-          <div class="op-top">
-            <span class="kpi-title">Aguardando Conferência</span>
-            <span class="drill-chip" aria-hidden="true">46</span>
-          </div>
-          <div id="kpiConferencia" class="kpi-value">—</div>
-          <div class="kpi-sub">271I · Qtde Reserva <span class="click-hint">↗</span></div>
-        </button>
+          <section class="charts-grid">
+            <article class="panel-card chart-panel chart-panel-lg">
+              <header class="panel-head">
+                <h2>Financeiro Coleção Mês</h2>
+                <span class="panel-sub">R$ líquido por mês</span>
+              </header>
+              <div class="chart-canvas-wrap">
+                <canvas id="chartColFinFull"></canvas>
+              </div>
+            </article>
+            <article class="panel-card chart-panel chart-panel-lg">
+              <header class="panel-head">
+                <h2>Peças Coleção Mês</h2>
+                <span class="panel-sub">Unidades por mês</span>
+              </header>
+              <div class="chart-canvas-wrap">
+                <canvas id="chartColPecasFull"></canvas>
+              </div>
+            </article>
+          </section>
 
-        <button class="kpi-card op-card clickable" type="button" data-drill="271I:18" title="Clique para ver detalhes (271I · código 18)">
-          <div class="op-top">
-            <span class="kpi-title">Aguardando Faturamento</span>
-            <span class="drill-chip" aria-hidden="true">18</span>
-          </div>
-          <div id="kpiAguardFat" class="kpi-value">—</div>
-          <div class="kpi-sub">271I · Qtde B <span class="click-hint">↗</span></div>
-        </button>
+          <section class="panel-card table-panel">
+            <div class="table-toolbar">
+              <strong class="table-section-title">Desempenho Mensal da Coleção</strong>
+              <span class="table-meta-text">Com % de participação e ticket médio</span>
+            </div>
+            <div class="ga-table-wrap">
+              <table class="ga-table">
+                <thead id="colThead"></thead>
+                <tbody id="colTbody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
 
-        <article class="kpi-card op-card">
-          <div class="op-top">
-            <span class="kpi-title">Ticket Médio Peça Coleção</span>
-          </div>
-          <div id="kpiTicketMedio" class="kpi-value">—</div>
-          <div class="kpi-sub">Valor ÷ Peças coleção</div>
-        </article>
+        <!-- VIEW: Fila 271I -->
+        <div id="viewQueue" class="view-section" hidden>
+          <section class="kpi-ribbon kpi-ribbon-3">
+            <button class="ribbon-cell clickable" type="button" data-drill="271I:37">
+              <span class="ribbon-label">Aguardando Picking · Cód. 37</span>
+              <strong id="queuePicking" class="ribbon-value">—</strong>
+              <span class="ribbon-meta">Soma de Qtde_Reserva ↗</span>
+            </button>
+            <button class="ribbon-cell clickable" type="button" data-drill="271I:46">
+              <span class="ribbon-label">Aguardando Conferência · Cód. 46</span>
+              <strong id="queueConf" class="ribbon-value">—</strong>
+              <span class="ribbon-meta">Soma de Qtde_Reserva ↗</span>
+            </button>
+            <button class="ribbon-cell clickable" type="button" data-drill="271I:18">
+              <span class="ribbon-label">Aguardando Faturamento · Cód. 18</span>
+              <strong id="queueFat" class="ribbon-value">—</strong>
+              <span class="ribbon-meta">Soma de Qtde_B ↗</span>
+            </button>
+          </section>
 
-        <!-- Cards opcionais de Leadtime: exibidos somente se a aba/arquivo 10S5 for carregado -->
-        <article id="cardLeadConf" class="kpi-card op-card leadtime-card" hidden>
-          <div class="op-top">
-            <span class="kpi-title">Leadtime Conferência</span>
-            <span class="drill-chip muted" aria-hidden="true">10S5</span>
-          </div>
-          <div id="kpiLeadConf" class="kpi-value">—</div>
-          <div class="kpi-sub">Média (dias)</div>
-        </article>
+          <section class="panel-card table-panel">
+            <div class="table-toolbar">
+              <div id="queueStatusTabs" class="ga-tabs">
+                <button type="button" class="ga-tab active" data-qstatus="all">Todos</button>
+                <button type="button" class="ga-tab" data-qstatus="37">Cód. 37 (Picking)</button>
+                <button type="button" class="ga-tab" data-qstatus="46">Cód. 46 (Conf.)</button>
+                <button type="button" class="ga-tab" data-qstatus="18">Cód. 18 (Fat.)</button>
+              </div>
+              <div class="table-search-box">
+                <input id="queueSearch" type="search" placeholder="Buscar pedido, cliente, produto..." aria-label="Buscar na fila 271I" />
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+              </div>
+            </div>
+            <div class="ga-table-wrap">
+              <table class="ga-table">
+                <thead id="queueThead"></thead>
+                <tbody id="queueTbody"></tbody>
+              </table>
+            </div>
+            <div class="table-pagination">
+              <span id="queueCountText" class="page-info">0 registros</span>
+              <span class="page-info">Exibindo até 150 linhas — use Exportar CSV ou os cards acima para ver tudo</span>
+            </div>
+          </section>
+        </div>
 
-        <article id="cardLeadFat" class="kpi-card op-card leadtime-card" hidden>
-          <div class="op-top">
-            <span class="kpi-title">Leadtime Faturamento</span>
-            <span class="drill-chip muted" aria-hidden="true">10S5</span>
-          </div>
-          <div id="kpiLeadFat" class="kpi-value">—</div>
-          <div class="kpi-sub">Média (dias)</div>
-        </article>
+        <!-- VIEW: Embarques 271K -->
+        <div id="viewShipping" class="view-section" hidden>
+          <section class="kpi-ribbon kpi-ribbon-3">
+            <div class="ribbon-cell">
+              <span class="ribbon-label">Peças Embarcadas Dia</span>
+              <strong id="shipPecas" class="ribbon-value">—</strong>
+              <span class="ribbon-meta">Aba 271K</span>
+            </div>
+            <div class="ribbon-cell">
+              <span class="ribbon-label">Valor Embarcado Dia</span>
+              <strong id="shipValor" class="ribbon-value">—</strong>
+              <span class="ribbon-meta">Aba 271K</span>
+            </div>
+            <div class="ribbon-cell">
+              <span class="ribbon-label">Notas Embarcadas Dia</span>
+              <strong id="shipNotas" class="ribbon-value">—</strong>
+              <span class="ribbon-meta">Aba 271K</span>
+            </div>
+          </section>
 
-        <article id="cardLeadExp" class="kpi-card op-card leadtime-card" hidden>
-          <div class="op-top">
-            <span class="kpi-title">Leadtime Expedição</span>
-            <span class="drill-chip muted" aria-hidden="true">10S5</span>
-          </div>
-          <div id="kpiLeadExp" class="kpi-value">—</div>
-          <div class="kpi-sub">Média (dias)</div>
-        </article>
-
-        <button class="kpi-card op-card clickable" type="button" data-drill="271K" title="Clique para ver embarques do dia (271K)">
-          <div class="op-top">
-            <span class="kpi-title">Peças Embarcadas Dia</span>
-            <span class="drill-chip ship" aria-hidden="true">271K</span>
-          </div>
-          <div id="kpiPecasEmb" class="kpi-value">—</div>
-          <div class="kpi-sub">Embarques do dia <span class="click-hint">↗</span></div>
-        </button>
-
-        <button class="kpi-card op-card clickable" type="button" data-drill="271K" title="Clique para ver embarques do dia (271K)">
-          <div class="op-top">
-            <span class="kpi-title">Valor Embarcado Dia</span>
-            <span class="drill-chip ship" aria-hidden="true">271K</span>
-          </div>
-          <div id="kpiValorEmb" class="kpi-value">—</div>
-          <div class="kpi-sub">Embarques do dia <span class="click-hint">↗</span></div>
-        </button>
-
-        <button class="kpi-card op-card clickable" type="button" data-drill="271K" title="Clique para ver embarques do dia (271K)">
-          <div class="op-top">
-            <span class="kpi-title">Notas Embarcadas Dia</span>
-            <span class="drill-chip ship" aria-hidden="true">271K</span>
-          </div>
-          <div id="kpiNotasEmb" class="kpi-value">—</div>
-          <div class="kpi-sub">Embarques do dia <span class="click-hint">↗</span></div>
-        </button>
-      </section>
-    </main>
+          <section class="panel-card table-panel">
+            <div class="table-toolbar">
+              <strong class="table-section-title">Embarques do Dia (271K)</strong>
+              <div class="table-search-box">
+                <input id="shipSearch" type="search" placeholder="Buscar transportadora, embarque..." aria-label="Buscar embarques" />
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+              </div>
+            </div>
+            <div class="ga-table-wrap">
+              <table class="ga-table">
+                <thead id="shipThead"></thead>
+                <tbody id="shipTbody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
   </div>
 
   <!-- Modal de Boas-Vindas / Importação de Planilhas -->
@@ -330,7 +621,7 @@
       <header class="modal-header">
         <div>
           <h2 id="uploadModalTitle">Importar Dados de Faturamento</h2>
-          <p class="modal-subtitle">Processamento 100% local no seu navegador. Nenhum dado sai da sua máquina.</p>
+          <p class="modal-subtitle">Processamento 100% local no navegador. Nenhum dado sai da sua máquina.</p>
         </div>
         <button id="btnCloseUpload" class="modal-close" type="button" aria-label="Fechar janela">&times;</button>
       </header>
@@ -352,10 +643,9 @@
 
         <label class="merge-option">
           <input id="chkMergeMode" type="checkbox" />
-          <span>Mesclar com os dados atuais (útil para atualizar só a <code>271I</code> ou <code>271K</code> sem reenviar o histórico <code>10RA</code>)</span>
+          <span>Mesclar com os dados atuais (atualizar só a <code>271I</code> ou <code>271K</code> mantendo o histórico <code>10RA</code>)</span>
         </label>
 
-        <!-- Barra de progresso -->
         <div id="uploadProgressBox" class="progress-box" hidden>
           <div class="progress-row">
             <span id="uploadProgressStage">Lendo arquivo...</span>
@@ -366,7 +656,6 @@
           </div>
         </div>
 
-        <!-- Mensagem de erro ou resumo -->
         <div id="uploadFeedback" class="feedback-box" hidden></div>
 
         <div class="upload-meta-grid">
@@ -387,9 +676,7 @@
 
       <footer class="modal-footer upload-footer">
         <button id="btnLoadDemo" class="btn-secondary" type="button">Carregar dados de demonstração</button>
-        <div class="upload-footer-right">
-          <span id="currentSourceInfo" class="muted-note"></span>
-        </div>
+        <span id="currentSourceInfo" class="muted-note"></span>
       </footer>
     </div>
   </div>
@@ -430,11 +717,10 @@
       </div>
 
       <div id="drillNotice" class="drill-notice" hidden></div>
-
       <div id="drillSummary" class="drill-summary"></div>
 
       <div class="drill-table-wrap">
-        <table id="drillTable" class="drill-table">
+        <table id="drillTable" class="ga-table">
           <thead id="drillThead"></thead>
           <tbody id="drillTbody"></tbody>
         </table>

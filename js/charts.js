@@ -9,6 +9,7 @@
     fmtInt,
     fmtMonthShortFromYM,
     fmtYearMonthBR,
+    escapeHtml,
   } = window.FatApp.utils;
 
   const instances = {};
@@ -22,18 +23,19 @@
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     return {
       isDark,
-      text: getCssVar('--text-primary', isDark ? '#f1f5f9' : '#0f172a'),
-      muted: getCssVar('--text-muted', isDark ? '#94a3b8' : '#64748b'),
-      grid: isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 45, 92, 0.08)',
-      tooltipBg: isDark ? '#0f172a' : '#0c2650',
+      text: getCssVar('--text-primary', isDark ? '#eef2f6' : '#202124'),
+      muted: getCssVar('--text-muted', isDark ? '#7d8793' : '#80868b'),
+      grid: isDark ? 'rgba(148, 163, 184, 0.14)' : '#ebedf0',
+      tooltipBg: isDark ? '#0f1419' : '#202124',
       seriesColors: [
-        getCssVar('--series-2024', '#94a3b8'),
-        getCssVar('--series-2025', '#3b82f6'),
-        getCssVar('--series-2026', isDark ? '#60a5fa' : '#0f2d5c'),
+        getCssVar('--series-2024', '#bdc1c6'),
+        getCssVar('--series-2025', '#7baaf7'),
+        getCssVar('--series-2026', '#2563eb'),
         '#0ea5e9',
       ],
-      barPrimary: isDark ? '#60a5fa' : '#0f2d5c',
-      barSecondary: isDark ? '#3b82f6' : '#1d4ed8',
+      barPrimary: getCssVar('--blue', '#3b82f6'),
+      barSecondary: getCssVar('--blue-strong', '#1a73e8'),
+      flowFill: isDark ? 'rgba(76, 147, 255, 0.10)' : '#eceef1',
     };
   }
 
@@ -56,6 +58,156 @@
     });
   }
 
+  function pctText(part, total) {
+    if (!total || total <= 0) return '0,0%';
+    return ((part / total) * 100).toFixed(1).replace('.', ',') + '%';
+  }
+
+  /**
+   * Renderiza o painel de Fluxo Operacional no estilo visual do funil
+   * do Google Analytics (barras azuis, trapézio cinza de progressão,
+   * seta cinza com % e caixa inferior com seta vermelha/verde clicável).
+   */
+  function renderFunnelFlow(result, onDrillClick) {
+    const container = document.getElementById('funnelFlow');
+    if (!container || !result) return;
+    const k = result.kpis;
+    const pal = getPalette();
+
+    // Fluxo: Embarcado (271K) + Fila (37, 46, 18) = Volume total do dia em operação
+    const picking = k.picking || 0;
+    const conf = k.conferencia || 0;
+    const aguardFat = k.aguardFat || 0;
+    const embarcado = k.pecasEmb || 0;
+    const totalOps = picking + conf + aguardFat + embarcado;
+    const maxStage = Math.max(picking, conf, aguardFat, embarcado, 1);
+    const scaleH = (val) => Math.max(6, Math.round((val / maxStage) * 92));
+
+    // 4 estágios (inspirados diretamente no layout horizontal do print)
+    const stages = [
+      {
+        title: 'Aguardando Picking',
+        value: picking,
+        pctBase: pctText(picking, totalOps),
+        rateLabel: totalOps > 0 ? pctText(conf, totalOps) : null,
+        rateTitle: 'Participação de Aguardando Conferência no volume operacional do dia',
+        barH: scaleH(picking),
+        nextH: scaleH(conf),
+        drill: '271I:37',
+        dropLabel: 'Fila código 37 (271I)',
+        dropValue: fmtInt(picking) + ' un.',
+        dropTag: pctText(picking, totalOps),
+        dropClass: '',
+        arrowOk: false,
+      },
+      {
+        title: 'Aguardando Conferência',
+        value: conf,
+        pctBase: pctText(conf, totalOps),
+        rateLabel: totalOps > 0 ? pctText(aguardFat, totalOps) : null,
+        rateTitle: 'Participação de Aguardando Faturamento no volume operacional do dia',
+        barH: scaleH(conf),
+        nextH: scaleH(aguardFat),
+        drill: '271I:46',
+        dropLabel: 'Fila código 46 (271I)',
+        dropValue: fmtInt(conf) + ' un.',
+        dropTag: pctText(conf, totalOps),
+        dropClass: '',
+        arrowOk: false,
+      },
+      {
+        title: 'Aguardando Faturamento',
+        value: aguardFat,
+        pctBase: pctText(aguardFat, totalOps),
+        rateLabel: totalOps > 0 ? pctText(embarcado, totalOps) : null,
+        rateTitle: 'Participação de Peças Embarcadas no volume operacional do dia',
+        barH: scaleH(aguardFat),
+        nextH: scaleH(embarcado),
+        drill: '271I:18',
+        dropLabel: 'Fila código 18 (Qtde B)',
+        dropValue: fmtInt(aguardFat) + ' un.',
+        dropTag: pctText(aguardFat, totalOps),
+        dropClass: '',
+        arrowOk: false,
+      },
+      {
+        title: 'Peças Embarcadas Dia',
+        value: embarcado,
+        pctBase: pctText(embarcado, totalOps),
+        rateLabel: null,
+        rateTitle: '',
+        barH: scaleH(embarcado),
+        nextH: 0,
+        drill: '271K',
+        dropLabel: `${fmtInt(k.notasEmb)} notas embarcadas (271K)`,
+        dropValue: fmtCurrency(k.valorEmb),
+        dropTag: 'Concluído',
+        dropClass: 'ok',
+        arrowOk: true,
+      },
+    ];
+
+    container.innerHTML = stages.map((st, idx) => {
+      const topLeft = 100 - st.barH;
+      const topRight = 100 - st.nextH;
+      const showConn = idx < stages.length - 1;
+      const arrowSvg = st.arrowOk
+        ? '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M13 3h-2v10H6l6 8 6-8h-5z"/></svg>';
+
+      return `
+        <div class="funnel-stage">
+          <div class="funnel-head">
+            <span class="funnel-head-title">${escapeHtml(st.title)}</span>
+            <div class="funnel-head-metrics">
+              <strong>${escapeHtml(fmtInt(st.value))}</strong>
+              <span>${escapeHtml(st.pctBase)}</span>
+            </div>
+          </div>
+
+          <div class="funnel-chart-area">
+            <div class="funnel-bar-col">
+              <button
+                type="button"
+                class="funnel-bar"
+                data-drill="${escapeHtml(st.drill)}"
+                style="height: ${st.barH}%;"
+                title="Abrir detalhes: ${escapeHtml(st.title)}"
+                aria-label="Abrir detalhes: ${escapeHtml(st.title)}"
+              ></button>
+            </div>
+
+            ${showConn ? `
+              <div class="funnel-connector" aria-hidden="true">
+                <svg class="funnel-trapezoid" viewBox="0 0 100 100" preserveAspectRatio="none">
+                  <polygon points="0,${topLeft} 100,${topRight} 100,100 0,100" fill="${pal.flowFill}" />
+                </svg>
+                ${st.rateLabel ? `<div class="funnel-rate-arrow" title="${escapeHtml(st.rateTitle)}">${escapeHtml(st.rateLabel)}</div>` : ''}
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="funnel-drop">
+            <div class="funnel-arrow-down ${st.arrowOk ? 'is-ok' : ''}" aria-hidden="true">${arrowSvg}</div>
+            <button type="button" class="funnel-drop-box" data-drill="${escapeHtml(st.drill)}">
+              <span class="drop-label">${escapeHtml(st.dropLabel)}</span>
+              <div class="funnel-drop-row">
+                <strong>${escapeHtml(st.dropValue)}</strong>
+                <span class="${st.dropClass}">${escapeHtml(st.dropTag)}</span>
+              </div>
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    container.querySelectorAll('[data-drill]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (typeof onDrillClick === 'function') onDrillClick(btn.dataset.drill);
+      });
+    });
+  }
+
   function renderAnnualChart(canvasId, years, dataMap, opts) {
     const canvas = document.getElementById(canvasId);
     if (!canvas || !window.Chart) return;
@@ -68,10 +220,10 @@
         label: year,
         data: dataMap[year] || new Array(12).fill(0),
         backgroundColor: color,
-        borderRadius: 4,
+        borderRadius: 1,
         borderSkipped: false,
-        maxBarThickness: 22,
-        categoryPercentage: 0.8,
+        maxBarThickness: 20,
+        categoryPercentage: 0.78,
         barPercentage: 0.9,
       };
     });
@@ -85,7 +237,7 @@
         responsive: true,
         maintainAspectRatio: false,
         layout: {
-          padding: { top: 20, right: 6, bottom: 2, left: 2 },
+          padding: { top: 18, right: 4, bottom: 0, left: 0 },
         },
         interaction: {
           mode: 'index',
@@ -94,23 +246,23 @@
         plugins: {
           legend: {
             position: 'top',
-            align: 'center',
+            align: 'start',
             labels: {
               color: pal.text,
               usePointStyle: true,
-              pointStyle: 'circle',
-              boxWidth: 8,
-              boxHeight: 8,
+              pointStyle: 'rect',
+              boxWidth: 9,
+              boxHeight: 9,
               padding: 12,
-              font: { family: "'Plus Jakarta Sans', system-ui, sans-serif", size: 11, weight: '600' },
+              font: { family: "'Inter', system-ui, sans-serif", size: 11, weight: '500' },
             },
           },
           tooltip: {
             backgroundColor: pal.tooltipBg,
             titleColor: '#f8fafc',
             bodyColor: '#f1f5f9',
-            padding: 10,
-            cornerRadius: 8,
+            padding: 9,
+            cornerRadius: 4,
             callbacks: {
               label: (ctx) => `${ctx.dataset.label}: ${opts.tooltipFmt(ctx.parsed.y)}`,
             },
@@ -122,14 +274,13 @@
             offset: 2,
             clamp: false,
             color: pal.muted,
-            font: { family: "'Plus Jakarta Sans', system-ui, sans-serif", size: 9, weight: '700' },
+            font: { family: "'Inter', system-ui, sans-serif", size: 8.5, weight: '600' },
             formatter: (val) => (val > 0 ? opts.labelFmt(val) : ''),
             display: (ctx) => {
               const v = ctx.dataset.data[ctx.dataIndex];
               if (!v || v <= 0) return false;
-              // Exibe o rótulo para o ano mais recente ou barras relevantes para manter legibilidade
               const chartArea = ctx.chart.chartArea;
-              if (chartArea && chartArea.width < 340) {
+              if (chartArea && chartArea.width < 380) {
                 return ctx.datasetIndex === ctx.chart.data.datasets.length - 1;
               }
               return true;
@@ -141,7 +292,7 @@
             grid: { display: false },
             ticks: {
               color: pal.muted,
-              font: { family: "'Plus Jakarta Sans', system-ui, sans-serif", size: 10, weight: '600' },
+              font: { family: "'Inter', system-ui, sans-serif", size: 10.5, weight: '500' },
             },
             border: { color: pal.grid },
           },
@@ -152,8 +303,8 @@
             border: { display: false },
             ticks: {
               color: pal.muted,
-              maxTicksLimit: 6,
-              font: { family: "'Plus Jakarta Sans', system-ui, sans-serif", size: 10 },
+              maxTicksLimit: 5,
+              font: { family: "'Inter', system-ui, sans-serif", size: 10 },
               callback: (v) => opts.tickFmt(v),
             },
           },
@@ -173,7 +324,7 @@
 
     const bgColors = colMonthly.map((m) => {
       if (!activeMes || m.ym === activeMes) return opts.barColor(pal);
-      return pal.isDark ? 'rgba(96, 165, 250, 0.36)' : 'rgba(15, 45, 92, 0.42)';
+      return pal.isDark ? 'rgba(76, 147, 255, 0.34)' : 'rgba(59, 130, 246, 0.38)';
     });
 
     if (instances[canvasId]) instances[canvasId].destroy();
@@ -187,9 +338,9 @@
             label: opts.seriesLabel,
             data: values,
             backgroundColor: bgColors,
-            borderRadius: 5,
+            borderRadius: 1,
             borderSkipped: false,
-            maxBarThickness: 34,
+            maxBarThickness: 38,
           },
         ],
       },
@@ -197,7 +348,7 @@
         responsive: true,
         maintainAspectRatio: false,
         layout: {
-          padding: { top: 18, right: 4, bottom: 0, left: 2 },
+          padding: { top: 20, right: 4, bottom: 0, left: 2 },
         },
         onClick: (_evt, elements) => {
           if (elements.length > 0 && typeof onMonthClick === 'function') {
@@ -217,8 +368,8 @@
             backgroundColor: pal.tooltipBg,
             titleColor: '#f8fafc',
             bodyColor: '#f1f5f9',
-            padding: 10,
-            cornerRadius: 8,
+            padding: 9,
+            cornerRadius: 4,
             callbacks: {
               title: (items) => {
                 const idx = items[0] ? items[0].dataIndex : -1;
@@ -230,9 +381,9 @@
           datalabels: {
             anchor: 'end',
             align: 'end',
-            offset: 1,
+            offset: 2,
             color: pal.text,
-            font: { family: "'Plus Jakarta Sans', system-ui, sans-serif", size: 9, weight: '700' },
+            font: { family: "'Inter', system-ui, sans-serif", size: 9.5, weight: '600' },
             formatter: (val) => (val > 0 ? opts.labelFmt(val) : ''),
           },
         },
@@ -241,65 +392,89 @@
             grid: { display: false },
             ticks: {
               color: pal.muted,
-              font: { family: "'Plus Jakarta Sans', system-ui, sans-serif", size: 10, weight: '600' },
+              font: { family: "'Inter', system-ui, sans-serif", size: 10.5, weight: '500' },
             },
             border: { color: pal.grid },
           },
           y: {
             beginAtZero: true,
             grace: '22%',
-            display: false,
+            grid: { color: pal.grid },
+            border: { display: false },
+            ticks: {
+              color: pal.muted,
+              maxTicksLimit: 4,
+              font: { family: "'Inter', system-ui, sans-serif", size: 10 },
+              callback: (v) => opts.tickFmt(v),
+            },
           },
         },
       },
     });
   }
 
-  function renderAll(result, onMonthClick) {
-    if (!result || !window.Chart) return;
+  function renderAll(result, onMonthClick, onDrillClick, activeView) {
+    if (!result) return;
+
+    // Funil operacional (sempre visível na Visão Geral)
+    renderFunnelFlow(result, onDrillClick);
+
+    if (!window.Chart) return;
     registerPluginIfReady();
 
     const { years, compFin, compPecas, colMonthly } = result.charts;
 
-    renderAnnualChart('chartCompFin', years, compFin, {
+    const finOpts = {
       tooltipFmt: (v) => fmtCurrency(v),
       labelFmt: (v) => fmtCompactCurrency(v).replace(/^R\$\s*/, ''),
       tickFmt: (v) => fmtCompactCurrency(v) || 'R$ 0',
-    });
-
-    renderAnnualChart('chartCompPecas', years, compPecas, {
+    };
+    const pecOpts = {
       tooltipFmt: (v) => `${fmtInt(v)} un.`,
       labelFmt: (v) => fmtCompactPieces(v),
       tickFmt: (v) => fmtCompactPieces(v) || '0',
-    });
+    };
 
-    renderCollectionChart(
-      'chartColFin',
-      colMonthly,
-      'val',
-      {
-        seriesLabel: 'Financeiro',
-        activeMes: result.active.mes,
-        barColor: (pal) => pal.barPrimary,
-        tooltipFmt: (v) => fmtCurrency(v),
-        labelFmt: (v) => fmtCompactCurrency(v).replace(/^R\$\s*/, ''),
-      },
-      onMonthClick
-    );
+    if (!activeView || activeView === 'overview') {
+      renderAnnualChart('chartCompFin', years, compFin, finOpts);
+      renderAnnualChart('chartCompPecas', years, compPecas, pecOpts);
+      renderCollectionChart(
+        'chartColFin',
+        colMonthly,
+        'val',
+        { ...finOpts, seriesLabel: 'Financeiro', activeMes: result.active.mes, barColor: (p) => p.barPrimary },
+        onMonthClick
+      );
+      renderCollectionChart(
+        'chartColPecas',
+        colMonthly,
+        'pecas',
+        { ...pecOpts, seriesLabel: 'Peças', activeMes: result.active.mes, barColor: (p) => p.barSecondary },
+        onMonthClick
+      );
+    }
 
-    renderCollectionChart(
-      'chartColPecas',
-      colMonthly,
-      'pecas',
-      {
-        seriesLabel: 'Peças',
-        activeMes: result.active.mes,
-        barColor: (pal) => pal.barSecondary,
-        tooltipFmt: (v) => `${fmtInt(v)} un.`,
-        labelFmt: (v) => fmtCompactPieces(v),
-      },
-      onMonthClick
-    );
+    if (activeView === 'annual') {
+      renderAnnualChart('chartCompFinFull', years, compFin, finOpts);
+      renderAnnualChart('chartCompPecasFull', years, compPecas, pecOpts);
+    }
+
+    if (activeView === 'collection') {
+      renderCollectionChart(
+        'chartColFinFull',
+        colMonthly,
+        'val',
+        { ...finOpts, seriesLabel: 'Financeiro', activeMes: result.active.mes, barColor: (p) => p.barPrimary },
+        onMonthClick
+      );
+      renderCollectionChart(
+        'chartColPecasFull',
+        colMonthly,
+        'pecas',
+        { ...pecOpts, seriesLabel: 'Peças', activeMes: result.active.mes, barColor: (p) => p.barSecondary },
+        onMonthClick
+      );
+    }
   }
 
   window.FatApp = window.FatApp || {};
