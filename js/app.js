@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const { utils, storage, demoData, parser, aggregator, charts, modal, tables } = window.FatApp;
+  const { utils, storage, security, cloud, demoData, parser, aggregator, charts, modal, tables } = window.FatApp;
 
   const VIEW_TITLES = {
     overview: 'Análise de Faturamento',
@@ -19,11 +19,20 @@
     shipping: 'viewShipping',
   };
 
+  // Senha fica APENAS em memória durante a aba aberta — nunca em localStorage/sessionStorage
+  const session = {
+    authenticated: false,
+    viewerName: '',
+    passphrase: '',
+    isAdmin: false,
+    dirtyLocal: false,
+  };
+
   const state = {
     dataset: null,
     aggResult: null,
     activeView: 'overview',
-    annualLabelMode: 'latest', // 'latest' | 'all' | 'none'
+    annualLabelMode: 'latest',
     filters: {
       dia: '',
       mes: '',
@@ -31,10 +40,32 @@
       rep: '',
     },
     busy: false,
+    syncing: false,
+    publishing: false,
   };
+
+  let toastTimer = null;
 
   function el(id) {
     return document.getElementById(id);
+  }
+
+  // ---------------- Notificação Toast ----------------
+  function showToast(type, message, durationMs) {
+    const node = el('cloudToast');
+    if (!node) return;
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    node.className = `cloud-toast ${type || ''}`.trim();
+    node.textContent = message;
+    node.hidden = false;
+    if (durationMs !== 0) {
+      toastTimer = setTimeout(() => {
+        node.hidden = true;
+      }, durationMs || 4500);
+    }
   }
 
   // ---------------- Tema ----------------
@@ -45,7 +76,7 @@
     el('iconMoon').hidden = !isDark;
     el('themeLabel').textContent = isDark ? 'Claro' : 'Escuro';
     storage.saveTheme(theme);
-    if (state.aggResult) {
+    if (state.aggResult && session.authenticated) {
       charts.renderAll(state.aggResult, handleChartMonthClick, handleDrillOpen, state.activeView, state.annualLabelMode);
     }
   }
@@ -53,6 +84,325 @@
   function toggleTheme() {
     const current = document.documentElement.getAttribute('data-theme') || 'light';
     applyTheme(current === 'dark' ? 'light' : 'dark');
+  }
+
+  // ---------------- Estado de Perfil (Admin vs Somente Leitura) ----------------
+  function updateRoleUI() {
+    session.isAdmin = session.authenticated && cloud.isAdminEnabled();
+    document.body.classList.toggle('is-admin', session.isAdmin);
+    el('viewerNameText').textContent = session.viewerName || '—';
+    el('roleBadge').textContent = session.isAdmin ? 'Administrador' : 'Somente leitura';
+    el('btnOpenAdminModal').textContent = session.isAdmin ? 'Config. Admin' : 'Modo Admin';
+
+    const canPublish = Boolean(session.isAdmin && state.dataset && !state.dataset.isDemo && session.dirtyLocal);
+    el('btnPublishCloud').hidden = !canPublish;
+    const canPublishFromModal = Boolean(session.isAdmin && state.dataset && !state.dataset.isDemo);
+    el('btnPublishFromModal').hidden = !canPublishFromModal;
+  }
+
+  // ---------------- Tela de Acesso (Auth Gate) ----------------
+  function setAuthError(msg) {
+    const box = el('authError');
+    if (!msg) {
+      box.hidden = true;
+      box.textContent = '';
+      return;
+    }
+    box.textContent = msg;
+    box.hidden = false;
+  }
+
+  function showAuthGate() {
+    el('appShell').hidden = true;
+    el('authGate').hidden = false;
+    el('authPassword').value = '';
+    setAuthError('');
+    setTimeout(() => {
+      if (!el('authName').value) el('authName').focus();
+      else el('authPassword').focus();
+    }, 50);
+  }
+
+  async function handleAuthSubmit(e) {
+    e.preventDefault();
+    if (!security.isWebCryptoAvailable()) {
+      setAuthError('Seu navegador não oferece suporte à criptografia (Web Crypto API). Use HTTPS ou localhost.');
+      return;
+    }
+
+    const lockMs = security.getLockoutRemainingMs();
+    if (lockMs > 0) {
+      const secs = Math.ceil(lockMs / 1000);
+      setAuthError(`Muitas tentativas incorretas. Aguarde ${secs}s para tentar novamente.`);
+      return;
+    }
+
+    const nameCheck = security.validateViewerName(el('authName').value);
+    if (!nameCheck.ok) {
+      setAuthError(nameCheck.error);
+      el('authName').focus();
+      return;
+    }
+
+    const pwdCheck = security.validatePasswordInput(el('authPassword').value);
+    if (!pwdCheck.ok) {
+      setAuthError(pwdCheck.error);
+      el('authPassword').value = '';
+      el('authPassword').focus();
+      return;
+    }
+
+    const btn = el('btnAuthSubmit');
+    btn.disabled = true;
+    btn.textContent = 'Verificando...';
+    setAuthError('');
+
+    try {
+      const valid = await security.verifyAccessPassword(pwdCheck.value);
+      if (!valid) {
+        const res = security.recordFailedAttempt();
+        el('authPassword').value = '';
+        if (res.locked) {
+          setAuthError(`Acesso bloqueado temporariamente por ${Math.ceil(res.remainingMs / 1000)}s após várias tentativas.`);
+        } else {
+          setAuthError(`Senha incorreta. Tentativas restantes: ${res.attemptsLeft}.`);
+        }
+        el('authPassword').focus();
+        return;
+      }
+
+      security.resetFailedAttempts();
+      session.authenticated = true;
+      session.viewerName = nameCheck.value;
+      session.passphrase = pwdCheck.value;
+      session.dirtyLocal = false;
+
+      el('authPassword').value = '';
+      el('authGate').hidden = true;
+      el('appShell').hidden = false;
+      updateRoleUI();
+
+      await syncFromCloud(true);
+    } catch (err) {
+      setAuthError(err && err.message ? err.message : 'Erro ao validar acesso.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Entrar no Painel';
+    }
+  }
+
+  function logout() {
+    session.authenticated = false;
+    session.viewerName = '';
+    session.passphrase = '';
+    session.isAdmin = false;
+    session.dirtyLocal = false;
+    state.dataset = null;
+    state.aggResult = null;
+    charts.destroyAll();
+    document.body.classList.remove('is-admin', 'tv-mode', 'sidebar-open');
+    el('uploadModal').hidden = true;
+    el('adminModal').hidden = true;
+    el('drillModal').hidden = true;
+    el('cloudToast').hidden = true;
+    el('emptyCloudState').hidden = true;
+    clearDashboardValues();
+    showAuthGate();
+  }
+
+  // ---------------- Sincronização com a Nuvem (GitHub) ----------------
+  function setEmptyCloudVisible(visible) {
+    el('emptyCloudState').hidden = !visible;
+    Object.keys(VIEW_IDS).forEach((k) => {
+      const node = el(VIEW_IDS[k]);
+      if (!node) return;
+      node.hidden = visible || k !== state.activeView;
+    });
+  }
+
+  async function syncFromCloud(isInitialBoot) {
+    if (!session.authenticated || state.syncing) return;
+    state.syncing = true;
+    const syncBtn = el('btnSyncCloud');
+    syncBtn.classList.add('is-loading');
+
+    try {
+      const res = await cloud.fetchCloudEnvelope();
+      if (res.exists && res.envelope) {
+        const dataset = await security.decryptDataset(res.envelope, session.passphrase);
+        dataset.isCloud = true;
+        dataset.isDemo = false;
+        dataset.publishedBy = res.envelope.meta ? res.envelope.meta.publishedBy : '';
+        dataset.publishedAt = res.envelope.meta ? res.envelope.meta.publishedAt : dataset.updatedAt;
+        if (res.envelope.meta && res.envelope.meta.publishedAt) {
+          dataset.updatedAt = res.envelope.meta.publishedAt;
+        }
+
+        state.dataset = dataset;
+        session.dirtyLocal = false;
+        await storage.saveDataset(dataset);
+        setEmptyCloudVisible(false);
+        renderDashboard();
+        updateRoleUI();
+        if (!isInitialBoot) {
+          showToast('ok', 'Dados atualizados a partir da nuvem.');
+        }
+        return;
+      }
+
+      // Não existe arquivo publicado na nuvem ainda
+      const cached = await storage.loadDataset();
+      if (cached && cached.annual10RA && session.isAdmin) {
+        state.dataset = cached;
+        session.dirtyLocal = !cached.isDemo;
+        setEmptyCloudVisible(false);
+        renderDashboard();
+        updateRoleUI();
+        showToast('warn', 'Nenhuma publicação encontrada na nuvem ainda. Mostrando seu cache local.', 6000);
+        return;
+      }
+
+      state.dataset = null;
+      state.aggResult = null;
+      charts.destroyAll();
+      setEmptyCloudVisible(true);
+      updateRoleUI();
+      if (session.isAdmin && isInitialBoot) {
+        openUploadModal();
+      } else if (res.networkError) {
+        showToast('warn', 'Não foi possível conectar ao GitHub para buscar os dados.', 5500);
+      }
+    } catch (err) {
+      showToast('error', err && err.message ? err.message : 'Erro ao carregar dados da nuvem.', 6500);
+      if (!state.dataset) setEmptyCloudVisible(true);
+    } finally {
+      state.syncing = false;
+      syncBtn.classList.remove('is-loading');
+    }
+  }
+
+  async function publishToCloud() {
+    if (!session.isAdmin) {
+      openAdminModal();
+      return;
+    }
+    if (!state.dataset) {
+      showToast('warn', 'Importe uma planilha real antes de publicar na nuvem.');
+      return;
+    }
+    if (state.dataset.isDemo) {
+      showToast('warn', 'Dados de demonstração não podem ser publicados na nuvem. Importe a planilha real.');
+      return;
+    }
+    if (state.publishing) return;
+
+    state.publishing = true;
+    const btnTop = el('btnPublishCloud');
+    const btnModal = el('btnPublishFromModal');
+    btnTop.disabled = true;
+    btnModal.disabled = true;
+    btnModal.textContent = 'Criptografando e enviando...';
+    showToast('', 'Criptografando (AES-256-GCM) e publicando na nuvem...', 0);
+
+    try {
+      const envelope = await security.encryptDataset(state.dataset, session.passphrase, {
+        publishedBy: session.viewerName,
+        sourceName: state.dataset.sourceName,
+      });
+
+      const pub = await cloud.publishCloudEnvelope(
+        envelope,
+        `chore: atualiza faturamento (${utils.fmtDateTimeBR(new Date())} por ${session.viewerName})`
+      );
+
+      state.dataset.isCloud = true;
+      state.dataset.publishedBy = session.viewerName;
+      state.dataset.publishedAt = pub.publishedAt;
+      state.dataset.updatedAt = pub.publishedAt;
+      session.dirtyLocal = false;
+      await storage.saveDataset(state.dataset);
+
+      renderDashboard();
+      updateRoleUI();
+
+      const kb = Math.round((pub.sizeBytes || 0) / 1024);
+      showToast('ok', `Publicado na nuvem (${kb} KB criptografados)! Outros dispositivos já podem ver ao clicar em Atualizar.`, 6500);
+      el('uploadModal').hidden = true;
+    } catch (err) {
+      showToast('error', err && err.message ? err.message : 'Falha ao publicar na nuvem.', 7000);
+    } finally {
+      state.publishing = false;
+      btnTop.disabled = false;
+      btnModal.disabled = false;
+      btnModal.textContent = 'Publicar na Nuvem';
+    }
+  }
+
+  // ---------------- Modal de Configuração Admin ----------------
+  function openAdminModal() {
+    const cfg = cloud.getAdminConfig();
+    el('adminOwner').value = cfg.owner;
+    el('adminRepo').value = cfg.repo;
+    el('adminBranch').value = cfg.branch;
+    el('adminToken').value = cfg.token ? '' : '';
+    el('adminToken').placeholder = cfg.token ? 'Token configurado (digite novo para substituir)' : 'github_pat_...';
+    el('btnDisableAdmin').hidden = !cloud.isAdminEnabled();
+    el('adminFeedback').hidden = true;
+    el('adminModal').hidden = false;
+  }
+
+  function closeAdminModal() {
+    el('adminModal').hidden = true;
+  }
+
+  async function saveAdminSettings() {
+    const feedback = el('adminFeedback');
+    const current = cloud.getAdminConfig();
+    const next = {
+      owner: el('adminOwner').value.trim(),
+      repo: el('adminRepo').value.trim(),
+      branch: el('adminBranch').value.trim() || 'main',
+      token: el('adminToken').value.trim() || current.token,
+    };
+
+    const btn = el('btnSaveAdmin');
+    btn.disabled = true;
+    btn.textContent = 'Validando...';
+    feedback.hidden = true;
+
+    try {
+      const check = await cloud.validateGitHubToken(next);
+      if (!check.ok) {
+        feedback.className = 'feedback-box error';
+        feedback.textContent = check.error;
+        feedback.hidden = false;
+        return;
+      }
+
+      cloud.saveAdminConfig(next);
+      updateRoleUI();
+      feedback.className = 'feedback-box ok';
+      feedback.textContent = `Modo Admin ativado para ${check.repoFullName}.`;
+      feedback.hidden = false;
+      el('btnDisableAdmin').hidden = false;
+      el('adminToken').value = '';
+      showToast('ok', `Modo Administrador ativado (${check.repoFullName}).`);
+
+      setTimeout(() => {
+        closeAdminModal();
+        if (!state.dataset) openUploadModal();
+      }, 650);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Validar e Ativar Admin';
+    }
+  }
+
+  function disableAdminSettings() {
+    cloud.clearAdminConfig();
+    updateRoleUI();
+    closeAdminModal();
+    showToast('', 'Modo Administrador desativado neste navegador. Voltando para somente leitura.');
   }
 
   // ---------------- Modo TV ----------------
@@ -89,10 +439,12 @@
     if (!VIEW_IDS[viewName]) return;
     state.activeView = viewName;
 
-    Object.keys(VIEW_IDS).forEach((k) => {
-      const node = el(VIEW_IDS[k]);
-      if (node) node.hidden = k !== viewName;
-    });
+    if (el('emptyCloudState').hidden) {
+      Object.keys(VIEW_IDS).forEach((k) => {
+        const node = el(VIEW_IDS[k]);
+        if (node) node.hidden = k !== viewName;
+      });
+    }
 
     el('viewTitle').textContent = VIEW_TITLES[viewName] || 'Análise de Faturamento';
 
@@ -103,7 +455,7 @@
     document.body.classList.remove('sidebar-open');
     el('sidebarBackdrop').hidden = true;
 
-    if (state.aggResult) {
+    if (state.aggResult && el('emptyCloudState').hidden) {
       renderActiveView(state.aggResult);
     }
   }
@@ -134,12 +486,11 @@
       box.innerHTML = '';
       return;
     }
-    const chips = recent.map((y, idx) => {
+    box.innerHTML = recent.map((y, idx) => {
       const val = (annualTotals[y] && annualTotals[y][field]) || 0;
       const isLast = idx === recent.length - 1;
       return `<span class="yr-chip ${isLast ? 'cur' : ''}">${utils.escapeHtml(y)}: ${utils.escapeHtml(fmtFn(val))}</span>`;
-    });
-    box.innerHTML = chips.join('');
+    }).join('');
   }
 
   // ---------------- Filtros ----------------
@@ -210,6 +561,31 @@
     }
   }
 
+  function clearDashboardValues() {
+    el('sourceBadge').textContent = 'Aguardando';
+    el('sourceBadge').classList.remove('is-demo', 'is-live');
+    el('lastUpdatedText').textContent = '—';
+    el('cloudMetaText').textContent = '';
+    el('filterActivePill').hidden = true;
+    el('btnClearFilters').hidden = true;
+    el('opsHeaderTotals').innerHTML = '';
+    el('opsStackedBar').innerHTML = '';
+    el('opsPipeline').innerHTML = '';
+    el('leadtimeStrip').hidden = true;
+    el('compFinSummary').innerHTML = '';
+    el('compPecasSummary').innerHTML = '';
+    [
+      'kpiFinDia', 'kpiPecasDia', 'kpiTicketDia',
+      'kpiFinMes', 'kpiPecasMes', 'kpiTicketMes',
+      'kpiFinCol', 'kpiPecasCol', 'kpiTicketMedio',
+      'navCount37', 'navCount46', 'navCount18', 'navCountShip',
+    ].forEach((id) => {
+      el(id).textContent = '—';
+    });
+    el('kpiDiaDelta').hidden = true;
+    el('kpiMesYoY').hidden = true;
+  }
+
   function renderDashboard() {
     if (!state.dataset) return;
 
@@ -226,12 +602,19 @@
     badge.classList.toggle('is-live', !state.dataset.isDemo);
 
     el('lastUpdatedText').textContent = utils.fmtDateTimeBR(state.dataset.updatedAt);
+    el('cloudMetaText').textContent = state.dataset.isCloud
+      ? (state.dataset.publishedBy ? `Nuvem · por ${state.dataset.publishedBy}` : 'Sincronizado da nuvem')
+      : (session.dirtyLocal ? 'Alterações locais não publicadas' : '');
+
     el('currentSourceInfo').textContent = state.dataset.isDemo
       ? 'Demonstração ativa'
       : `Ativo: ${state.dataset.sourceName}`;
+
     el('precisionNote').textContent = state.dataset.isDemo
-      ? 'Modo Demonstração ativo (dados fictícios · 100% local).'
-      : `Base local carregada: ${state.dataset.sourceName}`;
+      ? 'Modo Demonstração ativo (dados fictícios · não publicado).'
+      : state.dataset.isCloud
+        ? `Dados da nuvem (criptografados) · ${state.dataset.sourceName}`
+        : `Base local carregada: ${state.dataset.sourceName}`;
 
     // BLOCO 1: 3 Cards Hierárquicos (Dia · Mês · Coleção)
     const k = agg.kpis;
@@ -256,17 +639,14 @@
     el('kpiPecasColSub').textContent = agg.active.uf || agg.active.rep ? 'Coleção filtrada' : 'Coleção ativa';
     el('kpiTicketMedio').textContent = utils.fmtTicket(k.ticketMedio);
 
-    // Resumo anual nos cabeçalhos dos gráficos
     renderAnnualSummaryChips('compFinSummary', agg.charts.years, agg.charts.annualTotals, 'fin', (v) => utils.fmtCompactCurrency(v) || 'R$ 0');
     renderAnnualSummaryChips('compPecasSummary', agg.charts.years, agg.charts.annualTotals, 'pecas', (v) => utils.fmtCompactPieces(v) || '0');
 
-    // Contadores rápidos na sidebar
     el('navCount37').textContent = utils.fmtInt(k.picking);
     el('navCount46').textContent = utils.fmtInt(k.conferencia);
     el('navCount18').textContent = utils.fmtInt(k.aguardFat);
     el('navCountShip').textContent = utils.fmtInt(k.pecasEmb);
 
-    // Faixa opcional de Leadtime (somente se 10S5 carregada)
     const showLt = Boolean(k.has10S5 && k.leadtime);
     el('leadtimeStrip').hidden = !showLt;
     if (showLt) {
@@ -337,15 +717,19 @@
     );
   }
 
-  // ---------------- Upload Modal ----------------
+  // ---------------- Upload Modal (Somente Admin) ----------------
   function openUploadModal() {
+    if (!session.isAdmin) {
+      showToast('warn', 'Apenas o administrador pode importar ou atualizar planilhas.');
+      return;
+    }
     el('uploadFeedback').hidden = true;
     el('uploadProgressBox').hidden = true;
+    updateRoleUI();
     el('uploadModal').hidden = false;
   }
 
   function closeUploadModal() {
-    if (!state.dataset) return;
     el('uploadModal').hidden = true;
   }
 
@@ -364,7 +748,7 @@
   }
 
   async function handleFiles(fileList) {
-    if (state.busy || !fileList || fileList.length === 0) return;
+    if (!session.isAdmin || state.busy || !fileList || fileList.length === 0) return;
     state.busy = true;
     openUploadModal();
     el('uploadFeedback').hidden = true;
@@ -379,19 +763,19 @@
         updateProgress
       );
 
+      dataset.isCloud = false;
       state.dataset = dataset;
+      session.dirtyLocal = true;
       state.filters = { dia: '', mes: '', uf: '', rep: '' };
       await storage.saveDataset(dataset);
+      setEmptyCloudVisible(false);
       renderDashboard();
+      updateRoleUI();
 
       const skippedMsg = sheetsSkipped && sheetsSkipped.length > 0
         ? ` (ignorada aba redundante: ${sheetsSkipped.join(', ')})`
         : '';
-      showFeedback('ok', `Sucesso! Abas carregadas: ${sheetsLoaded.join(', ')}${skippedMsg}.`);
-
-      setTimeout(() => {
-        if (!state.busy) closeUploadModal();
-      }, 650);
+      showFeedback('ok', `Base carregada: ${sheetsLoaded.join(', ')}${skippedMsg}. Confira os valores e clique em "Publicar na Nuvem".`);
     } catch (err) {
       showFeedback('error', err && err.message ? err.message : 'Erro ao processar arquivo.');
       el('uploadProgressBox').hidden = true;
@@ -402,45 +786,58 @@
   }
 
   async function loadDemo() {
+    if (!session.isAdmin) return;
     state.dataset = demoData.buildDemoDataset();
+    state.dataset.isCloud = false;
+    session.dirtyLocal = false;
     state.filters = { dia: '', mes: '', uf: '', rep: '' };
     await storage.saveDataset(state.dataset);
+    setEmptyCloudVisible(false);
     renderDashboard();
+    updateRoleUI();
     el('uploadModal').hidden = true;
   }
 
   async function clearCache() {
+    if (!session.isAdmin) return;
     await storage.clearDataset();
     state.dataset = null;
     state.aggResult = null;
+    session.dirtyLocal = false;
     state.filters = { dia: '', mes: '', uf: '', rep: '' };
     charts.destroyAll();
-    el('sourceBadge').textContent = 'Aguardando';
-    el('sourceBadge').classList.remove('is-demo', 'is-live');
-    el('lastUpdatedText').textContent = '—';
-    el('filterActivePill').hidden = true;
-    el('btnClearFilters').hidden = true;
-    el('opsHeaderTotals').innerHTML = '';
-    el('opsStackedBar').innerHTML = '';
-    el('opsPipeline').innerHTML = '';
-    el('leadtimeStrip').hidden = true;
-    el('compFinSummary').innerHTML = '';
-    el('compPecasSummary').innerHTML = '';
-    [
-      'kpiFinDia', 'kpiPecasDia', 'kpiTicketDia',
-      'kpiFinMes', 'kpiPecasMes', 'kpiTicketMes',
-      'kpiFinCol', 'kpiPecasCol', 'kpiTicketMedio',
-      'navCount37', 'navCount46', 'navCount18', 'navCountShip',
-    ].forEach((id) => {
-      el(id).textContent = '—';
-    });
-    el('kpiDiaDelta').hidden = true;
-    el('kpiMesYoY').hidden = true;
+    clearDashboardValues();
+    setEmptyCloudVisible(true);
+    updateRoleUI();
     openUploadModal();
   }
 
   // ---------------- Eventos ----------------
   function bindEvents() {
+    // Login / Auth Gate
+    el('authForm').addEventListener('submit', handleAuthSubmit);
+    el('btnTogglePwd').addEventListener('click', () => {
+      const inp = el('authPassword');
+      const showing = inp.type === 'text';
+      inp.type = showing ? 'password' : 'text';
+      el('togglePwdLabel').textContent = showing ? 'Ver' : 'Ocultar';
+    });
+    el('btnLogout').addEventListener('click', logout);
+
+    // Nuvem & Admin
+    el('btnSyncCloud').addEventListener('click', () => syncFromCloud(false));
+    el('btnRetrySync').addEventListener('click', () => syncFromCloud(false));
+    el('btnPublishCloud').addEventListener('click', publishToCloud);
+    el('btnPublishFromModal').addEventListener('click', publishToCloud);
+    el('btnOpenAdminModal').addEventListener('click', openAdminModal);
+    el('btnCloseAdmin').addEventListener('click', closeAdminModal);
+    el('adminModal').addEventListener('click', (e) => {
+      if (e.target === el('adminModal')) closeAdminModal();
+    });
+    el('btnSaveAdmin').addEventListener('click', saveAdminSettings);
+    el('btnDisableAdmin').addEventListener('click', disableAdminSettings);
+
+    // Tema, TV, Exportação
     el('btnToggleTheme').addEventListener('click', toggleTheme);
     el('btnTvMode').addEventListener('click', enterTvMode);
     el('btnExitTv').addEventListener('click', exitTvMode);
@@ -500,7 +897,8 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (!el('drillModal').hidden) modal.closeDrill();
-        else if (!el('uploadModal').hidden && state.dataset) closeUploadModal();
+        else if (!el('adminModal').hidden) closeAdminModal();
+        else if (!el('uploadModal').hidden) closeUploadModal();
         else if (document.body.classList.contains('tv-mode')) exitTvMode();
       }
     });
@@ -529,15 +927,14 @@
     el('btnLoadDemoInline').addEventListener('click', loadDemo);
     el('btnClearCache').addEventListener('click', clearCache);
 
-    // Upload modal
+    // Upload modal (Admin)
     el('btnOpenUpload').addEventListener('click', openUploadModal);
     el('btnCloseUpload').addEventListener('click', closeUploadModal);
     el('uploadModal').addEventListener('click', (e) => {
-      if (e.target === el('uploadModal') && state.dataset) closeUploadModal();
+      if (e.target === el('uploadModal')) closeUploadModal();
     });
     el('btnLoadDemo').addEventListener('click', loadDemo);
 
-    // Dropzone interna
     const dropzone = el('dropzone');
     const fileInput = el('fileInput');
     dropzone.addEventListener('click', () => fileInput.click());
@@ -567,24 +964,28 @@
       if (e.dataTransfer && e.dataTransfer.files) handleFiles(e.dataTransfer.files);
     });
 
-    // Drag-and-drop global
+    // Drag-and-drop global — bloqueado para visitantes (somente Admin autenticado)
     let dragCounter = 0;
     const overlay = el('globalDropOverlay');
     window.addEventListener('dragenter', (e) => {
+      if (!session.isAdmin) return;
       if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
       e.preventDefault();
       dragCounter++;
       overlay.hidden = false;
     });
     window.addEventListener('dragover', (e) => {
+      if (!session.isAdmin) return;
       if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
       e.preventDefault();
     });
     window.addEventListener('dragleave', () => {
+      if (!session.isAdmin) return;
       dragCounter = Math.max(0, dragCounter - 1);
       if (dragCounter === 0) overlay.hidden = true;
     });
     window.addEventListener('drop', (e) => {
+      if (!session.isAdmin) return;
       if (!e.dataTransfer || !e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
       e.preventDefault();
       dragCounter = 0;
@@ -592,30 +993,22 @@
       handleFiles(e.dataTransfer.files);
     });
 
-    // Botões de drill-down estáticos (sidebar subitens e view Fila)
+    // Botões de drill-down estáticos
     document.querySelectorAll('[data-drill]').forEach((card) => {
       card.addEventListener('click', () => handleDrillOpen(card.dataset.drill));
     });
 
-    // Controles das tabelas analíticas
     tables.bindControls(() => {
       if (state.aggResult) renderActiveView(state.aggResult);
     });
   }
 
   // ---------------- Boot ----------------
-  async function init() {
+  function init() {
     applyTheme(storage.loadTheme());
     modal.init();
     bindEvents();
-
-    const cached = await storage.loadDataset();
-    if (cached && cached.annual10RA) {
-      state.dataset = cached;
-      renderDashboard();
-    } else {
-      openUploadModal();
-    }
+    showAuthGate();
   }
 
   if (document.readyState === 'loading') {

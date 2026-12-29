@@ -2,7 +2,23 @@
 
 Aplicativo web **zero-build** (HTML + CSS + JS puro) que recria o dashboard de faturamento diário, mensal e comparativo anual do Power BI diretamente no navegador — com processamento **100% local**, sem necessidade de servidor ou backend.
 
-> **Privacidade garantida:** nenhuma planilha ou dado real é enviado para servidores externos nem versionado no Git. O `.gitignore` bloqueia automaticamente arquivos `.xlsx`, `.xls`, `.csv`, `.pbix`, `.pdf` e `.docx`.
+> **Segurança e privacidade:** nenhuma planilha original (`.xlsx`, `.xls`, `.csv`, `.pbix`, `.pdf`, `.docx`) é enviada ao Git. O acesso ao painel exige **Nome + Senha** validada por **hash PBKDF2-SHA256 (310.000 iterações + salt)** e os dados publicados na nuvem (`data/latest.enc.json`) são **criptografados com AES-256-GCM** antes do envio — o conteúdo armazenado no repositório é ilegível sem a senha.
+
+## Sincronização em Nuvem (Somente 1 pessoa atualiza)
+
+O aplicativo opera com dois perfis sobre o mesmo repositório GitHub (`aeroexped-eng/Faturamento-Diario`, arquitetura desacoplada em `js/cloud.js` pronta para migração futura para o Supabase):
+
+- **Visualizador (Somente leitura — padrão):** ao abrir o link em qualquer dispositivo, informa seu **nome + senha compartilhada** e visualiza automaticamente os dados publicados mais recentes. Botões de importação, demonstração, limpeza e publicação ficam ocultos e o drag-and-drop é bloqueado.
+- **Administrador:** clica em **Modo Admin** no rodapé da barra lateral, informa um **GitHub Fine-Grained Token** (salvo *somente* no navegador do administrador, nunca no Git). Ao importar a planilha atualizada e clicar em **Publicar na Nuvem**, o app criptografa o dataset (`AES-256-GCM`) e envia `data/latest.enc.json` para a branch `main`.
+
+### Como gerar o Token do GitHub (apenas para o administrador)
+
+1. No GitHub, acesse **Settings → Developer settings → Personal access tokens → Fine-grained tokens**.
+2. Clique em **Generate new token**, selecione apenas o repositório **Faturamento-Diario**.
+3. Em **Repository permissions**, defina **Contents → Read and write**.
+4. Gere o token e cole em **Modo Admin** no próprio site (o app valida a permissão de escrita antes de ativar).
+
+> **Observação sobre arquitetura:** enquanto o projeto estiver hospedado apenas no GitHub Pages (servidor estático), a verificação por hash PBKDF2 e a criptografia AES-256-GCM acontecem no navegador do usuário com proteção anti-script/XSS, bloqueio temporário após 5 tentativas inválidas e cabeçalho `Content-Security-Policy`. Quando migrar para o **Supabase**, o adaptador `js/cloud.js` poderá ser trocado por backend com autenticação e políticas RLS no servidor.
 
 ## Funcionalidades
 
@@ -25,6 +41,8 @@ Aplicativo web **zero-build** (HTML + CSS + JS puro) que recria o dashboard de f
 ├── js/
 │   ├── utils.js        # Formatação pt-BR, datas Excel (UTC) e exportação CSV
 │   ├── storage.js      # Persistência local (IndexedDB) e preferência de tema
+│   ├── security.js     # Hash PBKDF2-SHA256, anti-XSS, rate limit e AES-256-GCM
+│   ├── cloud.js        # Adaptador de nuvem GitHub API (pronto p/ migrar ao Supabase)
 │   ├── demo-data.js    # Gerador determinístico de dados fictícios
 │   ├── parser.js       # Web Worker + SheetJS (com fallback main-thread)
 │   ├── aggregator.js   # Regras de negócio, KPIs e filtros

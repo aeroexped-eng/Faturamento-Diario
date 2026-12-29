@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://cdn.sheetjs.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://cdn.sheetjs.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <title>Análise de Faturamento</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -17,6 +18,8 @@
   <!-- Módulos da aplicação (scripts clássicos compatíveis com file:// e GitHub Pages) -->
   <script defer src="js/utils.js"></script>
   <script defer src="js/storage.js"></script>
+  <script defer src="js/security.js"></script>
+  <script defer src="js/cloud.js"></script>
   <script defer src="js/demo-data.js"></script>
   <script defer src="js/parser.js"></script>
   <script defer src="js/aggregator.js"></script>
@@ -26,7 +29,66 @@
   <script defer src="js/app.js"></script>
 </head>
 <body>
-  <!-- Overlay global ao arrastar arquivos em qualquer lugar da janela -->
+  <!-- Tela de Acesso (Nome + Senha com hash PBKDF2-SHA256) -->
+  <section id="authGate" class="auth-gate" aria-labelledby="authTitle">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-mark auth-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 3v18h18" />
+            <path d="M7 16v-4" />
+            <path d="M12 16V8" />
+            <path d="M17 16v-6" />
+          </svg>
+        </div>
+        <div>
+          <h1 id="authTitle">Análise de Faturamento</h1>
+          <p class="auth-subtitle">Informe seu nome e a senha compartilhada para visualizar o painel.</p>
+        </div>
+      </div>
+
+      <form id="authForm" class="auth-form" novalidate autocomplete="off">
+        <div class="auth-field">
+          <label for="authName">Seu nome</label>
+          <input
+            id="authName"
+            type="text"
+            maxlength="60"
+            placeholder="Ex.: Maria Silva"
+            autocomplete="name"
+            required
+          />
+        </div>
+
+        <div class="auth-field">
+          <label for="authPassword">Senha de acesso</label>
+          <div class="auth-pwd-wrap">
+            <input
+              id="authPassword"
+              type="password"
+              maxlength="64"
+              placeholder="Digite a senha"
+              autocomplete="current-password"
+              required
+            />
+            <button id="btnTogglePwd" class="auth-pwd-toggle" type="button" aria-label="Mostrar ou ocultar senha">
+              <span id="togglePwdLabel">Ver</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="authError" class="auth-error" role="alert" hidden></div>
+
+        <button id="btnAuthSubmit" class="auth-submit" type="submit">Entrar no Painel</button>
+      </form>
+
+      <p class="auth-footnote">
+        Verificação via hash PBKDF2-SHA256 e dados criptografados em nuvem (AES-256-GCM).
+      </p>
+    </div>
+  </section>
+
+  <!-- Overlay global ao arrastar arquivos em qualquer lugar da janela (somente Admin) -->
   <div id="globalDropOverlay" class="global-drop-overlay" hidden aria-hidden="true">
     <div class="global-drop-box">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -53,7 +115,7 @@
   <!-- Backdrop mobile para sidebar -->
   <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
 
-  <div class="app-shell">
+  <div id="appShell" class="app-shell" hidden>
     <!-- Sidebar fixa à esquerda -->
     <aside id="sidebar" class="sidebar" aria-label="Navegação de relatórios">
       <div class="sidebar-brand">
@@ -151,14 +213,26 @@
 
       <div class="sidebar-footer">
         <div class="sidebar-meta-row">
+          <span class="meta-label">Sessão</span>
+          <div class="viewer-row">
+            <strong id="viewerNameText" class="meta-value">—</strong>
+            <span id="roleBadge" class="role-badge">Somente leitura</span>
+          </div>
+        </div>
+        <div class="sidebar-meta-row">
           <span class="meta-label">Fonte ativa</span>
           <span id="sourceBadge" class="status-badge">Aguardando</span>
         </div>
         <div class="sidebar-meta-row">
           <span class="meta-label">Atualizado em</span>
           <strong id="lastUpdatedText" class="meta-value">—</strong>
+          <span id="cloudMetaText" class="meta-sub"></span>
         </div>
-        <button id="btnClearCache" class="sidebar-link-btn danger" type="button">Limpar cache local</button>
+        <div class="sidebar-footer-actions">
+          <button id="btnOpenAdminModal" class="sidebar-link-btn" type="button">Modo Admin</button>
+          <button id="btnClearCache" class="sidebar-link-btn danger admin-only" type="button">Limpar cache</button>
+          <button id="btnLogout" class="sidebar-link-btn" type="button">Sair</button>
+        </div>
       </div>
     </aside>
 
@@ -186,7 +260,26 @@
             <input id="filterDia" type="date" aria-label="Data de referência" />
           </div>
 
-          <button id="btnOpenUpload" class="btn-header primary" type="button">
+          <button id="btnSyncCloud" class="btn-header" type="button" title="Buscar a versão mais recente publicada na nuvem">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+              <path d="M16 16h5v5" />
+            </svg>
+            <span class="hide-sm">Atualizar</span>
+          </button>
+
+          <button id="btnPublishCloud" class="btn-header publish admin-only" type="button" hidden title="Publicar base criptografada na nuvem para todos os dispositivos">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+              <path d="M12 12v6" />
+              <path d="m9 15 3-3 3 3" />
+            </svg>
+            <span class="hide-sm">Publicar</span>
+          </button>
+
+          <button id="btnOpenUpload" class="btn-header primary admin-only" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="17 8 12 3 7 8" />
@@ -256,12 +349,29 @@
         <div class="qf-right">
           <span id="filterActivePill" class="filter-pill" hidden>Filtro ativo</span>
           <button id="btnClearFilters" class="btn-link" type="button" hidden>Limpar filtros</button>
-          <button id="btnLoadDemoInline" class="btn-link muted" type="button">Carregar demo</button>
+          <button id="btnLoadDemoInline" class="btn-link muted admin-only" type="button">Carregar demo</button>
         </div>
       </section>
 
+      <!-- Notificação discreta de sincronização / publicação -->
+      <div id="cloudToast" class="cloud-toast" role="status" aria-live="polite" hidden></div>
+
       <!-- Corpo rolável do relatório -->
       <main class="report-body">
+        <!-- Estado vazio para visualizadores enquanto o admin ainda não publicou dados -->
+        <section id="emptyCloudState" class="empty-cloud-state" hidden>
+          <div class="empty-cloud-card">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+            </svg>
+            <h2>Aguardando primeira publicação</h2>
+            <p>Ainda não há dados publicados na nuvem. Assim que o administrador enviar a planilha atualizada, clique em <strong>Atualizar</strong> para visualizar os valores.</p>
+            <div class="empty-cloud-actions">
+              <button id="btnRetrySync" class="btn-primary" type="button">Verificar novamente</button>
+            </div>
+          </div>
+        </section>
+
         <!-- VIEW: Visão Geral -->
         <div id="viewOverview" class="view-section">
           <!-- BLOCO 1: Resumo de Faturamento em 3 horizontes (Dia · Mês · Coleção) -->
@@ -742,7 +852,59 @@
 
       <footer class="modal-footer upload-footer">
         <button id="btnLoadDemo" class="btn-secondary" type="button">Carregar dados de demonstração</button>
-        <span id="currentSourceInfo" class="muted-note"></span>
+        <div class="upload-footer-actions">
+          <span id="currentSourceInfo" class="muted-note"></span>
+          <button id="btnPublishFromModal" class="btn-publish-modal" type="button" hidden>Publicar na Nuvem</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Modal de Configuração do Administrador (GitHub Token salvo só neste navegador) -->
+  <div id="adminModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="adminModalTitle">
+    <div class="modal-panel admin-panel">
+      <header class="modal-header">
+        <div>
+          <h2 id="adminModalTitle">Configuração do Administrador</h2>
+          <p class="modal-subtitle">O token fica salvo apenas neste navegador e nunca é enviado para o repositório.</p>
+        </div>
+        <button id="btnCloseAdmin" class="modal-close" type="button" aria-label="Fechar configuração">&times;</button>
+      </header>
+
+      <div class="modal-body admin-body">
+        <div class="admin-hint">
+          <strong>Como gerar um Fine-Grained Token no GitHub:</strong>
+          <span>Settings → Developer settings → Personal access tokens → Fine-grained tokens → selecione apenas este repositório e marque <code>Contents: Read and write</code>.</span>
+        </div>
+
+        <div class="admin-grid">
+          <div class="auth-field">
+            <label for="adminOwner">Owner (usuário ou org)</label>
+            <input id="adminOwner" type="text" placeholder="aeroexped-eng" />
+          </div>
+          <div class="auth-field">
+            <label for="adminRepo">Repositório</label>
+            <input id="adminRepo" type="text" placeholder="Faturamento-Diario" />
+          </div>
+          <div class="auth-field">
+            <label for="adminBranch">Branch</label>
+            <input id="adminBranch" type="text" placeholder="main" />
+          </div>
+        </div>
+
+        <div class="auth-field">
+          <label for="adminToken">GitHub Personal Access Token</label>
+          <input id="adminToken" type="password" placeholder="github_pat_..." autocomplete="off" />
+        </div>
+
+        <div id="adminFeedback" class="feedback-box" hidden></div>
+      </div>
+
+      <footer class="modal-footer">
+        <button id="btnDisableAdmin" class="btn-secondary" type="button" hidden>Desativar Admin</button>
+        <div class="upload-footer-actions">
+          <button id="btnSaveAdmin" class="btn-primary" type="button">Validar e Ativar Admin</button>
+        </div>
       </footer>
     </div>
   </div>
